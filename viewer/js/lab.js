@@ -1,6 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LOOKS, buildPlayer } from './character.js?v=15';
-import * as A from './anim.js?v=16';
+import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=2';
 
 const canvas = document.getElementById('lab');
 const $ = (id) => document.getElementById(id);

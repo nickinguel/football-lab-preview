@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101925">
+<title>Laboratoire de mouvements · Football</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1620;--panel:#0b1b28ef;--line:#ffffff30;--text:#f2f6f8;--muted:#b7c8d1;--accent:#8af2b3}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,sans-serif;touch-action:pan-y}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+header{position:fixed;z-index:2;top:max(8px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
+header>*{pointer-events:auto}
+h1{font-size:clamp(16px,2.5vw,21px);line-height:1.1;margin:0 0 4px}
+a,button,select{color:var(--text);background:#203441;border:1px solid var(--line);border-radius:10px;padding:9px 12px;text-decoration:none;font:inherit;min-height:42px;touch-action:manipulation}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header nav{display:flex;gap:7px;align-items:center}
+header a{white-space:nowrap;background:var(--panel)}
+#status{color:var(--muted);font-size:12px;max-width:48vw}
+.controls{position:fixed;z-index:2;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));display:grid;gap:10px;max-height:53dvh;overflow-y:auto;overscroll-behavior:contain;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px;backdrop-filter:blur(16px);box-shadow:0 10px 40px #0009}
+.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.row>span{font-variant-numeric:tabular-nums}
+button.active,button.primary{background:var(--accent);border-color:var(--accent);color:#06241a;font-weight:750}
+#timeline{flex:1;min-width:130px;accent-color:var(--accent);height:32px;touch-action:pan-x}
+.group{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.team{border:1px solid var(--line);padding:5px 7px;border-radius:11px;display:flex;gap:7px;align-items:center;background:#ffffff08}
+.team button{padding:6px 12px;font-size:19px;min-width:36px;min-height:36px}
+.team output{min-width:22px;text-align:center;font-weight:750;font-variant-numeric:tabular-nums}
+.team.blue{border-left:4px solid #59bce8}.team.red{border-left:4px solid #ff725e}
+#scenarios{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;padding-bottom:2px}
+#scenarios button{white-space:nowrap;flex:none;min-height:36px;padding:7px 10px}
+#phase{color:var(--muted);font-size:12px;flex:1;min-width:150px}
+.more{border-top:1px solid var(--line);padding-top:8px}
+.more summary{cursor:pointer;min-height:34px;display:flex;align-items:center;color:var(--accent);font-weight:700;list-style:none}
+.more summary::after{content:"⌄";margin-left:8px}
+.more[open] summary::after{content:"⌃"}
+.more>div{padding-top:9px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+select{max-width:190px;padding:8px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+label{display:flex;align-items:center;gap:6px}
+@media(min-width:860px){.controls{left:50%;right:auto;transform:translateX(-50%);width:min(830px,calc(100% - 30px))}}
+@media(max-width:590px){.controls{gap:6px;padding:9px;border-radius:12px}.row{gap:5px}button{padding:7px 10px;min-height:38px}header nav a{font-size:12px;padding:8px 10px}#status{font-size:11px}.team{gap:4px}.team button{padding:5px 8px}.more>div{gap:7px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<canvas id="lab" aria-label="Terrain 3D, caméra suivant l'action"></canvas>
+<header>
+  <div><h1>Laboratoire de mouvements</h1><div id="status">Terrain réel · caméra proche de l'action</div></div>
+  <nav><a href="preview.html">← Accueil</a><button id="full" aria-label="Basculer en plein écran">⛶</button></nav>
+</header>
+<section class="controls" aria-label="Contrôles du laboratoire">
+  <div class="row">
+    <button id="play" class="primary">Pause</button><button id="reset">Recommencer</button>
+    <button id="slow">0,5×</button><button id="normal" class="active">1×</button><button id="fast">2×</button>
+    <label style="margin-left:auto"><input type="checkbox" id="loop" checked>Boucle variée</label>
+  </div>
+  <div class="row">
+    <div class="team blue"><span>Bleus</span><button id="removeA" aria-label="Retirer un joueur bleu">−</button><output id="countA">1</output><button id="addA" aria-label="Ajouter un joueur bleu">+</button></div>
+    <div class="team red"><span>Rouges</span><button id="removeB" aria-label="Retirer un joueur rouge">−</button><output id="countB">1</output><button id="addB" aria-label="Ajouter un joueur rouge">+</button></div>
+    <span id="counts" style="color:var(--muted);font-size:12px">2 joueurs sur le terrain</span>
+  </div>
+  <div class="row">
+    <input id="timeline" type="range" min="0" max="8.8" step="0.01" value="0" aria-label="Chronologie de la séquence">
+    <span id="time">0.00 s</span>
+  </div>
+  <div class="row"><span id="phase">Préparation de la passe</span></div>
+  <details class="more" id="options">
+    <summary>Actions, variété et caméra</summary>
+    <div>
+      <label>Style de passe <select id="variation"><option value="auto">Alternance automatique</option><option value="0">Directe</option><option value="1">Diagonale</option><option value="2">Réception en déplacement</option></select></label>
+      <label>Caméra <select id="camera-mode"><option value="close">Proche</option><option value="wide">Élargie</option></select></label>
+    </div>
+    <div id="scenarios">
+      <button data-at="0">Séquence complète</button><button data-at="1.1">Réception</button>
+      <button data-at="1.8">Pivot</button><button data-at="3.61">Passe courte</button>
+      <button data-at="6.35">Passe longue</button><button data-at="7.15">Amorti aérien</button>
+    </div>
+  </details>
+</section>
+<script type="module" src="js/lab.js?v=18"></script>
+</body>
+</html>

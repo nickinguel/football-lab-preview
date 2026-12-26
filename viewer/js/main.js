@@ -1,8 +1,7 @@
 // Visionneuse : rejoue un match calculé par le moteur football-core (sans rien y changer), en 3D, en accéléré.
 import * as THREE from '../vendor/three.module.min.js';
 import { interpolateClamped, interpolateAngle } from './interpolation.js?v=1';
-import { LOOKS, buildPlayer } from './character.js?v=14';
-import * as A from './anim.js?v=16';
+import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=2';
 import { CATALOGUE, REFERENCE_DEPLACEMENTS } from './catalogue.js?v=14';
 import { parseReplay, GESTE, buildGestures, measure, distances, playerLabels, possession, sideOf } from './replay.js?v=14';
 

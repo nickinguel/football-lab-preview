@@ -42,6 +42,9 @@ label{display:flex;align-items:center;gap:6px}
 @media(min-width:860px){.controls{left:50%;right:auto;transform:translateX(-50%);width:min(830px,calc(100% - 30px))}}
 @media(max-width:590px){.controls{gap:6px;padding:9px;border-radius:12px}.row{gap:5px}button{padding:7px 10px;min-height:38px}header nav a{font-size:12px;padding:8px 10px}#status{font-size:11px}.team{gap:4px}.team button{padding:5px 8px}.more>div{gap:7px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+#toggle-controls{position:fixed;z-index:5;right:12px;bottom:max(12px,env(safe-area-inset-bottom));background:#203441dd}
+body.clean header,body.clean .controls{display:none}
+body:not(.clean) #toggle-controls{bottom:auto;top:max(65px,env(safe-area-inset-top))}
 </style>
 </head>
 <body>
@@ -50,11 +53,12 @@ label{display:flex;align-items:center;gap:6px}
   <div><h1>Laboratoire de mouvements</h1><div id="status">Terrain réel · caméra proche de l'action</div></div>
   <nav><a href="preview.html">← Accueil</a><button id="full" aria-label="Basculer en plein écran">⛶</button></nav>
 </header>
+<button id="toggle-controls" aria-expanded="true">Masquer les commandes</button>
 <section class="controls" aria-label="Contrôles du laboratoire">
   <div class="row">
     <button id="play" class="primary">Pause</button><button id="reset">Recommencer</button>
     <button id="slow">0,5×</button><button id="normal" class="active">1×</button><button id="fast">2×</button>
-    <label style="margin-left:auto"><input type="checkbox" id="loop" checked>Boucle variée</label>
+    <label style="margin-left:auto"><input type="checkbox" id="loop" checked>Boucle (replay uniquement)</label>
   </div>
   <div class="row">
     <div class="team blue"><span>Bleus</span><button id="removeA" aria-label="Retirer un joueur bleu">−</button><output id="countA">1</output><button id="addA" aria-label="Ajouter un joueur bleu">+</button></div>
@@ -69,7 +73,7 @@ label{display:flex;align-items:center;gap:6px}
   <details class="more" id="options">
     <summary>Actions, variété et caméra</summary>
     <div>
-      <label>Style de passe <select id="variation"><option value="auto">Alternance automatique</option><option value="0">Directe</option><option value="1">Diagonale</option><option value="2">Réception en déplacement</option></select></label>
+      <label>Style de passe <select id="variation"><option value="auto">Échanges libres aléatoires</option><option value="0">Directe</option><option value="1">Diagonale</option><option value="2">Réception en déplacement</option></select></label>
       <label>Caméra <select id="camera-mode"><option value="close">Proche</option><option value="wide">Élargie</option></select></label>
     </div>
     <div id="scenarios">
@@ -79,6 +83,13 @@ label{display:flex;align-items:center;gap:6px}
     </div>
   </details>
 </section>
-<script type="module" src="js/lab.js?v=18"></script>
+<script type="module" src="js/lab.js?v=19"></script>
+<script>
+document.getElementById('toggle-controls').onclick=function(){
+ const hidden=document.body.classList.toggle('clean');
+ this.textContent=hidden?'☰':'Masquer les commandes';
+ this.setAttribute('aria-expanded',String(!hidden));
+};
+</script>
 </body>
 </html>

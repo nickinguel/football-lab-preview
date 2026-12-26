@@ -239,10 +239,83 @@ function phaseLabel(t) {
   if (t < G.aerial[1]) return 'Le joueur B effectue une passe longue aérienne';
   return 'Le joueur A amortit le ballon aérien';
 }
+// Continuous experimental drill: no replay clock or fixed pair.
+// Sporting decisions here are a temporary drill fixture, not Football-Core.
+let live = null;
+const random = (a,b) => a+Math.random()*(b-a);
+function activePlayers() {
+  return [...players,...extras.filter(e=>e.player.root.visible).map(e=>e.player)];
+}
+function resetLive() {
+  const list=activePlayers();
+  live={clock:0, actors:list.map((p,i)=>({p,x:(i%2?1:-1)*(3+Math.floor(i/2)*1.4),z:i<2?0:(i%4<2?1:-1)*(2+Math.floor(i/4)*2),yaw:0,phase:0,v:0,tx:0,tz:0})),owner:0,flight:null,wait:0.8,gesture:null,passes:0};
+  for(const a of live.actors){a.tx=a.x;a.tz=a.z;}
+}
+function liveStep(dt) {
+  if(!live || live.actors.length!==activePlayers().length) resetLive();
+  const l=live; l.clock+=dt;
+  const actors=l.actors;
+  const owner=actors[l.owner];
+  if(!l.flight && !l.gesture && l.wait<=0){
+    const choices=actors.map((a,i)=>i).filter(i=>i!==l.owner);
+    const target=choices[Math.floor(Math.random()*choices.length)];
+    const b=actors[target];
+    b.tx=clamp(b.x+random(-2,2),-12,12);b.tz=clamp(b.z+random(-2.5,2.5),-8,8);
+    l.gesture={kind:'kick',start:l.clock,actor:l.owner,target,foot:Math.random()<.5?'L':'R',air:Math.random()<.3};
+  }
+  const g=l.gesture;
+  for(let i=0;i<actors.length;i++){
+    const a=actors[i];
+    if(i!==l.owner && (!g||g.target!==i) && (!l.flight||l.flight.target!==i) && Math.hypot(a.tx-a.x,a.tz-a.z)<.2 && Math.random()<dt*.6){
+      a.tx=clamp(a.x+random(-2,2),-12,12);a.tz=clamp(a.z+random(-2,2),-8,8);
+    }
+    const dx=a.tx-a.x,dz=a.tz-a.z,d=Math.hypot(dx,dz);
+    const targetSpeed=i===l.owner?0:Math.min(2.1,d*2);
+    a.v=lerp(a.v,targetSpeed,1-Math.exp(-dt*6));
+    if(d>.03){const step=Math.min(d,a.v*dt);a.x+=dx/d*step;a.z+=dz/d*step;}
+    const look=g&&g.actor===i&&g.kind==='kick'?actors[g.target]:l.flight?{x:l.flight.ex,z:l.flight.ez}:owner;
+    const angle=d>.25&&i!==l.owner?Math.atan2(dx,dz):Math.atan2(look.x-a.x,look.z-a.z);
+    if(Math.hypot(look.x-a.x,look.z-a.z)>.05||d>.25)a.yaw=lerpAngle(a.yaw,angle,1-Math.exp(-dt*5));
+    a.phase+=dt*a.v*5;
+    let pose=A.blend(ready(),A.locomotion(a.phase,a.v,1,0,0,0,false),clamp(a.v/1.2,0,1));
+    if(g&&g.actor===i){
+      const u=clamp((l.clock-g.start)/.65,0,1);
+      const p=g.kind==='kick'?A.kick(ready(),u,.48,g.foot,.65,!g.air,false):A.control(ready(),u,.25,g.foot,g.air?1.15:.13,0);
+      pose=A.blend(pose,p,Math.sin(Math.PI*u));
+    }
+    a.p.root.position.set(a.x,0,a.z);a.p.root.rotation.y=a.yaw;
+    A.applyPose(a.p,pose,Math.max(dt,1/120));
+  }
+  if(g&&g.kind==='kick'&&!l.flight&&l.clock-g.start>=.31){
+    const a=actors[g.actor],b=actors[g.target];
+    l.flight={start:l.clock,duration:clamp(Math.hypot(b.tx-a.x,b.tz-a.z)/7,.45,2),sx:a.x+Math.sin(a.yaw)*.5,sz:a.z+Math.cos(a.yaw)*.5,ex:b.tx,ez:b.tz,target:g.target,air:g.air};
+  }
+  if(g&&l.clock-g.start>=.65)l.gesture=null;
+  if(l.flight){
+    const f=l.flight,u=clamp((l.clock-f.start)/f.duration,0,1),b=actors[f.target];
+    ball.position.set(lerp(f.sx,b.x,u),RADIUS+(f.air?1.5*4*u*(1-u):0),lerp(f.sz,b.z,u));
+    if(u>=1){l.owner=f.target;l.flight=null;l.passes++;l.wait=random(.45,1.5);l.gesture={kind:'receive',start:l.clock,actor:l.owner,foot:Math.random()<.5?'L':'R',air:f.air};}
+  }else{
+    const a=actors[l.owner];ball.position.set(a.x+Math.sin(a.yaw)*.5,RADIUS,a.z+Math.cos(a.yaw)*.5);
+    l.wait-=dt;
+  }
+  ballShadow.position.set(ball.position.x,.02,ball.position.z);
+  const focus=new THREE.Vector3(ball.position.x,.82,ball.position.z);
+  cameraTarget.lerp(focus,1-Math.exp(-dt*2));
+  camera.position.set(cameraTarget.x,cameraTarget.y+cameraDistance*.5,cameraTarget.z+cameraDistance*.866);camera.lookAt(cameraTarget);
+  $('phase').textContent='Échanges libres · '+l.passes+' passes · '+actors.length+' participants';
+  $('time').textContent=l.clock.toFixed(1)+' s';
+}
 function render(now) {
   requestAnimationFrame(render);
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
   last = now;
+  if ($('variation').value === 'auto') {
+    if(playing || !live) liveStep(playing?dt*speed:0);
+    renderer.render(scene,camera);
+    $('play').textContent=playing?'Pause':'Lecture';
+    return;
+  }
   if (playing) {
     time += dt * speed;
     if (time >= DURATION) {
@@ -312,6 +385,7 @@ resize();
 requestAnimationFrame(render);
 
 function seek(t) {
+  live=null;
   time = clamp(t, 0, DURATION);
   poseReset = true;
   for (const player of players) player.renderPose = null;
@@ -348,7 +422,8 @@ window.__footballLabDiagnostics = () => ({
   field: { length: FIELD_LENGTH, width: FIELD_WIDTH },
   teams: [...counts],
   variation: variant(),
-  ball: ballAt(time),
+  live: live ? {passes:live.passes,owner:live.owner,participants:live.actors.length}:null,
+  ball: live ? {x:ball.position.x,y:ball.position.y,z:ball.position.z}:ballAt(time),
   players: [positionAt(0,time), positionAt(1,time)],
   cameraDistance,
   time

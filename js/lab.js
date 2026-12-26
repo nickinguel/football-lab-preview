@@ -20,29 +20,51 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x101925);
-scene.fog = new THREE.Fog(0x101925, 28, 65);
-const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
-camera.position.set(0, 10, 15);
+scene.fog = new THREE.Fog(0x101925, 100, 190);
+const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 260);
+const cameraTarget = new THREE.Vector3(0, 0.8, 0);
+let cameraDistance = 15;
+camera.position.set(0, 8, 13);
 camera.lookAt(0, 0.7, 0);
 scene.add(new THREE.HemisphereLight(0xe7f1ff, 0x28452d, 1.8));
 const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(-5, 12, 8);
 scene.add(sun);
 
-const grass = new THREE.Mesh(new THREE.PlaneGeometry(20, 12), new THREE.MeshStandardMaterial({ color: 0x287638, roughness: 1 }));
+// Le terrain est à l'échelle réelle (105 m × 68 m); la caméra ne cadre qu'une zone.
+const FIELD_LENGTH = 105;
+const FIELD_WIDTH = 68;
+const grass = new THREE.Mesh(
+  new THREE.PlaneGeometry(FIELD_LENGTH, FIELD_WIDTH),
+  new THREE.MeshStandardMaterial({ color: 0x2d7c3e, roughness: 1 })
+);
 grass.rotation.x = -Math.PI / 2;
 scene.add(grass);
-const lineMat = new THREE.LineBasicMaterial({ color: 0xe8f2e8, transparent: true, opacity: 0.7 });
+const stripeMaterial = new THREE.MeshStandardMaterial({ color: 0x328748, roughness: 1 });
+for (let i = 0; i < 18; i += 2) {
+  const stripe = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_LENGTH / 18, FIELD_WIDTH), stripeMaterial);
+  stripe.rotation.x = -Math.PI / 2;
+  stripe.position.set(-FIELD_LENGTH / 2 + (i + 0.5) * FIELD_LENGTH / 18, 0.003, 0);
+  scene.add(stripe);
+}
+const lineMat = new THREE.LineBasicMaterial({ color: 0xe8f5e8, transparent: true, opacity: 0.88 });
 function line(points) {
-  const geometry = new THREE.BufferGeometry().setFromPoints(points.map(([x, z]) => new THREE.Vector3(x, 0.012, z)));
+  const geometry = new THREE.BufferGeometry().setFromPoints(points.map(([x,z]) => new THREE.Vector3(x, 0.015, z)));
   scene.add(new THREE.Line(geometry, lineMat));
 }
-line([[-9, -5], [9, -5], [9, 5], [-9, 5], [-9, -5]]);
-line([[0, -5], [0, 5]]);
+line([[-52.5,-34],[52.5,-34],[52.5,34],[-52.5,34],[-52.5,-34]]);
+line([[0,-34],[0,34]]);
 const circle = [];
-for (let i = 0; i <= 64; i++) { const a = i / 64 * TAU; circle.push([Math.cos(a) * 1.2, Math.sin(a) * 1.2]); }
+for (let i = 0; i <= 96; i++) {
+  const a = i / 96 * TAU;
+  circle.push([Math.cos(a) * 9.15, Math.sin(a) * 9.15]);
+}
 line(circle);
-
+for (const side of [-1,1]) {
+  const x = side * 52.5, edge = x - side * 16.5, box = x - side * 5.5;
+  line([[x,-20.16],[edge,-20.16],[edge,20.16],[x,20.16]]);
+  line([[x,-9.16],[box,-9.16],[box,9.16],[x,9.16]]);
+}
 const KITS = [
   { shirt: 0x4fb3e8, shorts: 0x10223a, socks: 0x4fb3e8, ink: '#10223a' },
   { shirt: 0xe8452c, shorts: 0x141414, socks: 0xe8452c, ink: '#ffffff' },
@@ -51,6 +73,32 @@ const playerA = buildPlayer(LOOKS[1], 1, KITS[0], 7, 1.82);
 const playerB = buildPlayer(LOOKS[2], 2, KITS[1], 10, 1.84);
 scene.add(playerA.root, playerB.root);
 const players = [playerA, playerB];
+const counts = [1, 1];
+const extras = [];
+let cycle = 0;
+function variant() {
+  const choice = $('variation').value;
+  return choice === 'auto' ? cycle % 3 : +choice;
+}
+function countLabel() {
+  $('countA').textContent = counts[0];
+  $('countB').textContent = counts[1];
+  $('counts').textContent = counts[0] + counts[1] + ' joueurs sur le terrain';
+}
+function changeCount(team, delta) {
+  counts[team] = clamp(counts[team] + delta, 1, 11);
+  for (const extra of extras) extra.player.root.visible = extra.index < counts[extra.team];
+  for (let t = 0; t < 2; t++) for (let index = 1; index < counts[t]; index++) {
+    if (extras.some(e => e.team === t && e.index === index)) continue;
+    const p = buildPlayer(LOOKS[(index + t) % LOOKS.length], t + 1,
+      KITS[t], index + 1, 1.78 + (index % 5) * 0.025);
+    scene.add(p.root);
+    extras.push({ player: p, team: t, index });
+  }
+  countLabel();
+  if (typeof resize === 'function') resize();
+}
+countLabel();
 
 const ball = new THREE.Mesh(
   new THREE.SphereGeometry(0.13, 18, 14),
@@ -78,22 +126,41 @@ const G = {
 };
 const RADIUS = 0.13;
 const aX = t => lerp(-3.2, -2.65, segment(t, 2.65, 3.15));
-function ballAt(t) {
-  // Aucune translation avant le contact ; vitesse de vol non interpolée
-  // avec les phases de possession. Hauteur absolue du centre du ballon.
-  const ground = (x, z = 0) => ({ x, y: RADIUS, z });
-  const travel = (start, end, x0, x1, height = 0, arc = 0) => {
-    const u = clamp((t - start) / (end - start), 0, 1);
-    return { x: lerp(x0, x1, u), y: RADIUS + height * u + arc * 4 * u * (1 - u), z: 0 };
+// Trajectoires en mètres : accélération/décélération douce et réceptions latérales.
+function positionAt(index, t) {
+  const v = variant();
+  const dir = v === 1 ? 1 : v === 2 ? -1 : 0;
+  if (index === 0) return {
+    x: aX(t),
+    z: dir * (1.45 * segment(t, 0.35, 1.18) - 1.15 * segment(t, 1.72, 3.25))
   };
-  if (t < G.first[1]) return ground(2.62);
-  if (t < G.receiveA[1]) return travel(G.first[1], G.receiveA[1], 2.62, -2.67);
-  if (t < G.short[1]) return ground(aX(t) + 0.53);
-  if (t < G.receiveB[1]) return travel(G.short[1], G.receiveB[1], -2.12, 2.62);
-  if (t < G.long[1]) return ground(2.62);
-  if (t < G.aerial[1]) return travel(G.long[1], G.aerial[1], 2.62, -2.30, 1.22, 1.05);
-  const u = segment(t, G.aerial[1], 7.72);
-  return { x: lerp(-2.30, -2.12, u), y: lerp(1.35, RADIUS, u), z: 0 };
+  return {
+    x: 3.2 - (v === 2 ? 0.4 * segment(t, 3.75, 4.27) : 0),
+    z: dir * (-1.4 * segment(t, 3.67, 4.27) + 1.1 * segment(t, 4.75, 5.85))
+  };
+}
+function ballAt(t) {
+  const A0 = positionAt(0,t), B0 = positionAt(1,t);
+  const footA = u => { const p = positionAt(0,u); return { x:p.x+0.53, z:p.z }; };
+  const footB = u => { const p = positionAt(1,u); return { x:p.x-0.58, z:p.z }; };
+  const ground = p => ({ x:p.x, z:p.z, y:RADIUS });
+  const travel = (start,end,p0,p1,height=0,arc=0) => {
+    const u = clamp((t-start)/(end-start),0,1);
+    return { x:lerp(p0.x,p1.x,u), z:lerp(p0.z,p1.z,u),
+      y:RADIUS+height*u+arc*4*u*(1-u) };
+  };
+  if (t < G.first[1]) return ground(footB(t));
+  if (t < G.receiveA[1]) return travel(G.first[1],G.receiveA[1],
+    footB(G.first[1]), footA(G.receiveA[1]));
+  if (t < G.short[1]) return ground(footA(t));
+  if (t < G.receiveB[1]) return travel(G.short[1],G.receiveB[1],
+    footA(G.short[1]), footB(G.receiveB[1]));
+  if (t < G.long[1]) return ground(footB(t));
+  if (t < G.aerial[1]) return travel(G.long[1],G.aerial[1],
+    footB(G.long[1]), footA(G.aerial[1]),1.22,1.05);
+  const u = segment(t,G.aerial[1],7.72);
+  const p = footA(t);
+  return { x:p.x, z:p.z, y:lerp(1.35,RADIUS,u) };
 }
 function headingA(t) {
   const turnIn = segment(t, 1.65, 2.20);
@@ -116,6 +183,17 @@ function gesture(pose, t, timing, make) {
 }
 function composePose(index, t) {
   let pose = ready();
+  // Marche / trot / pas latéraux avant et après les réceptions :
+  // les jambes ne restent pas figées pendant que le corps se déplace.
+  if (variant() !== 0) {
+    const move = index === 0
+      ? (t > 0.35 && t < 1.18) || (t > 1.72 && t < 3.25)
+      : (t > 3.67 && t < 4.27) || (t > 4.75 && t < 5.85);
+    if (move) {
+      const side = (index === 0 ? 1 : -1) * (variant() === 1 ? 1 : -1);
+      pose = A.blend(pose, A.locomotion(t * 8 + index * 2, 1.15, 0.5, side * 0.7, 0, 0.05, false), 0.70);
+    }
+  }
   if (index === 0) {
     const receive = G.receiveA;
     pose = gesture(pose, t, receive, (p,u,c) => A.control(p,u,c,'R',0.13,0.18));
@@ -168,22 +246,52 @@ function render(now) {
   last = now;
   if (playing) {
     time += dt * speed;
-    if (time >= DURATION) { time = DURATION; playing = false; }
+    if (time >= DURATION) {
+      if ($('loop').checked) {
+        time %= DURATION;
+        cycle++;
+        poseReset = true;
+        for (const player of players) player.renderPose = null;
+      } else { time = DURATION; playing = false; }
+    }
   }
   const ballState = ballAt(time);
   ball.position.set(ballState.x, ballState.y, ballState.z);
   ballShadow.position.set(ballState.x, 0.02, ballState.z);
   ballShadow.material.opacity = 0.3 / (1 + ballState.y * 0.7);
-  playerA.root.position.set(aX(time), 0, 0);
-  playerB.root.position.set(3.2, 0, 0);
-  playerA.root.rotation.y = headingA(time);
-  playerB.root.rotation.y = headingB(time);
+  const pA = positionAt(0,time), pB = positionAt(1,time);
+  playerA.root.position.set(pA.x,0,pA.z);
+  playerB.root.position.set(pB.x,0,pB.z);
+  playerA.root.rotation.y = headingA(time) + (pB.z-pA.z)*0.035;
+  playerB.root.rotation.y = headingB(time) - (pB.z-pA.z)*0.035;
+  for (const e of extras) {
+    if (!e.player.root.visible) continue;
+    const n = e.index, side = e.team === 0 ? -1 : 1;
+    const base = e.team === 0 ? pA : pB;
+    const osc = Math.sin(time*1.15 + n*0.9 + e.team) * 0.52;
+    const x = clamp(base.x + side*(2 + Math.ceil(n/2)*2.0) + osc,
+      -FIELD_LENGTH/2+2, FIELD_LENGTH/2-2);
+    const z = clamp(base.z + (n%2 ? 1 : -1)*(2.1+Math.floor(n/2)*1.4)
+      + Math.sin(time*0.85+n)*0.5,-FIELD_WIDTH/2+2,FIELD_WIDTH/2-2);
+    e.player.root.position.set(x,0,z);
+    e.player.root.rotation.y = (e.team===0?Math.PI/2:-Math.PI/2)
+      + Math.sin(time*0.5+n)*0.13;
+    const velocity = 0.55+Math.abs(Math.cos(time*1.15+n*0.9))*0.65;
+    A.applyPose(e.player,A.locomotion(time*5+n,velocity,1,0,0,0,false),poseReset?1:Math.max(dt*speed,1/120));
+  }
   const poseDt = poseReset ? 1 : Math.max(dt * speed, 1 / 120);
   A.applyPose(playerA, composePose(0, time), poseDt);
   A.applyPose(playerB, composePose(1, time), poseDt);
-  poseReset = false;
-  camera.lookAt(0, 0.7, 0);
+  const focusX = (pA.x+pB.x)*0.5 + (ballState.x-(pA.x+pB.x)*0.5)*0.13;
+  const focusZ = (pA.z+pB.z)*0.5 + (ballState.z-(pA.z+pB.z)*0.5)*0.22;
+  const desired = new THREE.Vector3(focusX, 0.82, focusZ);
+  const lerpFactor = poseReset ? 1 : 1-Math.exp(-dt*4);
+  cameraTarget.lerp(desired,lerpFactor);
+  camera.position.set(cameraTarget.x, cameraTarget.y+cameraDistance*0.50,
+    cameraTarget.z+cameraDistance*0.866);
+  camera.lookAt(cameraTarget);
   renderer.render(scene, camera);
+  poseReset = false;
   $('timeline').value = time;
   $('time').textContent = time.toFixed(2) + ' s';
   $('phase').textContent = phaseLabel(time);
@@ -191,12 +299,13 @@ function render(now) {
 }
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  // Sur tablette en portrait, conserver les deux joueurs dans le cadre.
-  const portrait = h > w;
-  camera.position.set(0, portrait ? 13 : 8.5, portrait ? 22 : 13);
-  camera.lookAt(0, 0.7, 0);
+  renderer.setSize(w,h,false);
+  camera.aspect = w/h;
+  const close = $('camera-mode').value === 'close';
+  const halfSpan = (close ? 5.1 : 8.5) + Math.max(0,Math.max(...counts)-2)*0.9;
+  const radians = camera.fov*Math.PI/180;
+  cameraDistance = Math.max(close ? 11.8 : 18.5,
+    halfSpan / (Math.tan(radians/2)*camera.aspect));
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
@@ -221,3 +330,27 @@ document.querySelectorAll('#scenarios button').forEach((button) => {
   button.onclick = () => { seek(+button.dataset.at); playing = false; };
 });
 
+
+$('removeA').onclick = () => changeCount(0,-1);
+$('addA').onclick = () => changeCount(0,1);
+$('removeB').onclick = () => changeCount(1,-1);
+$('addB').onclick = () => changeCount(1,1);
+$('camera-mode').onchange = resize;
+$('variation').onchange = () => { cycle=0; seek(time); };
+$('loop').onchange = () => { if (time >= DURATION && $('loop').checked) { seek(0); playing=true; } };
+$('full').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+  } catch { /* Certains navigateurs iPad bloquent l'API plein écran : le canvas couvre déjà la fenêtre. */ }
+};
+
+window.__footballLabDiagnostics = () => ({
+  field: { length: FIELD_LENGTH, width: FIELD_WIDTH },
+  teams: [...counts],
+  variation: variant(),
+  ball: ballAt(time),
+  players: [positionAt(0,time), positionAt(1,time)],
+  cameraDistance,
+  time
+});

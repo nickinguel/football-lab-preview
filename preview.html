@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07131a">
+<title>Football · Atelier de prévisualisation</title>
+<style>
+:root{color-scheme:dark;--bg:#07131a;--panel:#12222b;--line:#ffffff26;--ink:#f5f8fa;--muted:#adc2cd;--mint:#91f5b4;--blue:#8bd4ff}
+*{box-sizing:border-box}
+html{background:var(--bg);scroll-behavior:smooth}
+body{margin:0;color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100dvh;background:radial-gradient(ellipse at 15% 8%,#154f42 0,transparent 39%),radial-gradient(ellipse at 100% 85%,#102c46 0,transparent 40%),var(--bg)}
+main{width:min(1180px,100%);margin:auto;padding:max(24px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(36px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.wordmark{font-size:13px;letter-spacing:.15em;font-weight:800;color:var(--mint)}
+.marker{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;border:1px solid var(--line);border-radius:100px;padding:6px 11px}
+.marker:before{content:"";width:7px;height:7px;background:var(--mint);border-radius:50%}
+h1{font-size:clamp(2.2rem,6.5vw,4.8rem);font-weight:800;letter-spacing:-.055em;line-height:1.04;max-width:760px;margin:clamp(36px,8vh,95px) 0 20px}
+.intro{font-size:clamp(1rem,2.4vw,1.25rem);color:var(--muted);max-width:650px;margin:0 0 32px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.tile{position:relative;min-height:360px;overflow:hidden;display:flex;flex-direction:column;text-decoration:none;color:inherit;border:1px solid #ffffff2f;border-radius:22px;background:linear-gradient(160deg,#19362f,#10232c);transition:transform .18s,border-color .18s;isolation:isolate}
+.tile:nth-child(2){background:linear-gradient(160deg,#182f45,#12212e)}
+.tile:hover,.tile:focus-visible{transform:translateY(-4px);border-color:var(--mint);outline:none}
+.art{height:200px;position:relative;overflow:hidden;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 100%,#33824b,#17392a 70%)}
+.tile:nth-child(2) .art{background:radial-gradient(ellipse at 50% 110%,#335f6b,#173448 70%)}
+.pitch{height:155px;width:78%;border:2px solid #ecffef9c;transform:perspective(490px) rotateX(54deg);display:flex;align-items:center;justify-content:center;position:relative;box-shadow:0 0 70px #34dc912b}
+.pitch:before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:2px solid #ecffef9c}
+.pitch:after{content:"";border:2px solid #ecffef9c;border-radius:50%;width:58px;height:58px}
+.figure{position:absolute;top:40%;width:23px;height:42px;background:linear-gradient(#81d6ff 0 50%,#111b2f 50%);border-radius:11px 11px 7px 7px;transform:translate(-55px,-10px);box-shadow:0 12px 0 -8px #0b0e18}
+.figure.b{background:linear-gradient(#ff684d 0 50%,#111b2f 50%);transform:translate(48px,-5px)}
+.dot{position:absolute;top:58%;left:48%;width:13px;height:13px;border-radius:50%;background:#fff}
+.tile:nth-child(2) .figure{box-shadow:38px 15px 0 -3px #81d6ff,-28px 8px 0 -4px #81d6ff,20px -34px 0 -4px #81d6ff}
+.tile:nth-child(2) .figure.b{box-shadow:34px -15px 0 -4px #ff684d,-38px 18px 0 -3px #ff684d,-12px -39px 0 -4px #ff684d}
+.details{padding:22px 25px 25px;display:grid;gap:10px;flex:1}
+.tag{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--mint);text-transform:uppercase}
+.tile:nth-child(2) .tag{color:var(--blue)}
+h2{font-size:clamp(21px,2.7vw,28px);line-height:1.15;letter-spacing:-.03em;margin:0}
+.details p{color:var(--muted);font-size:14px;margin:0;max-width:450px}
+.action{align-self:end;margin-top:13px;font-weight:700;font-size:14px;color:#e9fff3}
+footer{color:var(--muted);font-size:13px;margin-top:25px}
+@media(max-width:730px){.grid{grid-template-columns:1fr}.tile{min-height:300px}.art{height:155px}h1{margin-top:55px}.pitch{height:130px}}
+@media(prefers-reduced-motion:reduce){.tile{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><span class="wordmark">FOOTBALL / LAB</span><span class="marker">Prévisualisation expérimentale</span></div>
+  <h1>Un terrain. Deux façons d'expérimenter.</h1>
+  <p class="intro">Choisis une expérience pour examiner le déplacement des joueurs, les gestes et le comportement du ballon. Ce laboratoire n'est pas l'application finale.</p>
+  <div class="grid">
+    <a href="lab.html" class="tile" aria-label="Ouvrir le laboratoire de mouvements">
+      <div class="art" aria-hidden="true"><div class="pitch"></div><div class="figure"></div><div class="figure b"></div><div class="dot"></div></div>
+      <div class="details"><span class="tag">01 · Laboratoire interactif</span><h2>Gestes et mouvements</h2><p>De 1 à 11 joueurs par équipe, passes en mouvement, réceptions orientées, variations et caméra rapprochée.</p><span class="action">Ouvrir le laboratoire →</span></div>
+    </a>
+    <a href="match.html" class="tile" aria-label="Ouvrir la visionneuse de matchs historique">
+      <div class="art" aria-hidden="true"><div class="pitch"></div><div class="figure"></div><div class="figure b"></div><div class="dot"></div></div>
+      <div class="details"><span class="tag">02 · Visionneuse historique</span><h2>Matchs du moteur Claude</h2><p>Retrouve la visionneuse précédente, avec ses caméras, sa chronologie et ses bugs encore à corriger.</p><span class="action">Ouvrir la visionneuse →</span></div>
+    </a>
+  </div>
+  <footer>Branche d'intégration : lab · Toutes les améliorations passent par des tests avant publication. Les expériences restent séparées du produit final.</footer>
+</main>
+</body>
+</html>

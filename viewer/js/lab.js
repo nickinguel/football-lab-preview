@@ -248,7 +248,7 @@ function activePlayers() {
 }
 function resetLive() {
   const list=activePlayers();
-  live={clock:0, actors:list.map((p,i)=>({p,x:(i%2?1:-1)*(3+Math.floor(i/2)*1.4),z:i<2?0:(i%4<2?1:-1)*(2+Math.floor(i/4)*2),yaw:0,phase:0,v:0,tx:0,tz:0})),owner:0,flight:null,wait:0.8,gesture:null,passes:0};
+  live={clock:0, actors:list.map((p,i)=>({p,x:(i%2?1:-1)*(3+Math.floor(i/2)*1.4),z:i<2?0:(i%4<2?1:-1)*(2+Math.floor(i/4)*2),yaw:0,phase:i*1.7,v:0,vx:0,vz:0,tx:0,tz:0})),owner:0,flight:null,wait:0.8,gesture:null,passes:0};
   for(const a of live.actors){a.tx=a.x;a.tz=a.z;}
 }
 function liveStep(dt) {
@@ -266,21 +266,48 @@ function liveStep(dt) {
   const g=l.gesture;
   for(let i=0;i<actors.length;i++){
     const a=actors[i];
-    if(i!==l.owner && (!g||g.target!==i) && (!l.flight||l.flight.target!==i) && Math.hypot(a.tx-a.x,a.tz-a.z)<.2 && Math.random()<dt*.6){
-      a.tx=clamp(a.x+random(-2,2),-12,12);a.tz=clamp(a.z+random(-2,2),-8,8);
+    if(i!==l.owner && (!g||g.target!==i) && (!l.flight||l.flight.target!==i) && Math.hypot(a.tx-a.x,a.tz-a.z)<.2 && Math.random()<dt*1.1){
+      a.tx=clamp(a.x+random(-3.5,3.5),-12,12);a.tz=clamp(a.z+random(-3.5,3.5),-8,8);
     }
     const dx=a.tx-a.x,dz=a.tz-a.z,d=Math.hypot(dx,dz);
-    const targetSpeed=i===l.owner?0:Math.min(2.1,d*2);
-    a.v=lerp(a.v,targetSpeed,1-Math.exp(-dt*6));
-    if(d>.03){const step=Math.min(d,a.v*dt);a.x+=dx/d*step;a.z+=dz/d*step;}
-    const look=g&&g.actor===i&&g.kind==='kick'?actors[g.target]:l.flight?{x:l.flight.ex,z:l.flight.ez}:owner;
-    const angle=d>.25&&i!==l.owner?Math.atan2(dx,dz):Math.atan2(look.x-a.x,look.z-a.z);
-    if(Math.hypot(look.x-a.x,look.z-a.z)>.05||d>.25)a.yaw=lerpAngle(a.yaw,angle,1-Math.exp(-dt*5));
-    a.phase+=dt*a.v*5;
-    let pose=A.blend(ready(),A.locomotion(a.phase,a.v,1,0,0,0,false),clamp(a.v/1.2,0,1));
+    // Orientation vers le jeu, indépendante de la direction de déplacement.
+    const look=g&&g.actor===i&&g.kind==='kick'?actors[g.target]:l.flight?actors[l.flight.target]===a?actors[l.owner]:{x:l.flight.ex,z:l.flight.ez}:owner;
+    const lx=look.x-a.x,lz=look.z-a.z;
+    const desiredYaw=Math.hypot(lx,lz)>.15?Math.atan2(lx,lz):a.yaw;
+    const turn=Math.atan2(Math.sin(desiredYaw-a.yaw),Math.cos(desiredYaw-a.yaw));
+    const yawStep=clamp(turn,-3.1*dt,3.1*dt);
+    a.yaw+=yawStep;
+    const targetSpeed=i===l.owner?0:Math.min(3.5,Math.sqrt(2*4*d));
+    const oldSpeed=a.v;
+    const vx=d>.04?dx/d*targetSpeed:0,vz=d>.04?dz/d*targetSpeed:0;
+    const dvx=vx-a.vx,dvz=vz-a.vz,delta=Math.hypot(dvx,dvz);
+    const factor=delta>0?Math.min(1,5*dt/delta):0;
+    a.vx+=dvx*factor;a.vz+=dvz*factor;
+    if(i===l.owner){a.vx*=Math.exp(-dt*12);a.vz*=Math.exp(-dt*12);}
+    a.x+=a.vx*dt;a.z+=a.vz*dt;
+    a.v=Math.hypot(a.vx,a.vz);
+    const fwd=a.v>.05?(a.vx*Math.sin(a.yaw)+a.vz*Math.cos(a.yaw))/a.v:0;
+    const lat=a.v>.05?(a.vx*Math.cos(a.yaw)-a.vz*Math.sin(a.yaw))/a.v:0;
+    const turning=Math.min(1,Math.abs(turn)/.7);
+    a.phase+=dt*(a.v>.12?Math.min(10,4+a.v*1.7):turning*7);
+    let pose=A.locomotion(a.phase,a.v,fwd,lat,dt>0?(a.v-oldSpeed)/dt:0,clamp(-yawStep*2,-.18,.18),false);
+    const incoming=l.flight&&l.flight.target===i?l.flight:null;
+    const eta=incoming?incoming.duration-(l.clock-incoming.start):Infinity;
+    const anticipate=incoming?1-smooth(.12,.55,eta):0;
+    const idle=A.activeReady(l.clock+i*.83,anticipate,lat);
+    pose=A.blend(idle,pose,smooth(.12,1.15,a.v));
+    if(turning>.08 && a.v<1.4){
+      const pivot=A.cut(ready(),turn,3,(a.phase/TAU)%1,Math.sin(a.phase)>0?1:2,a.v);
+      pose=A.blend(pose,pivot,turning*(1-clamp(a.v/1.4,0,1)));
+    }
+    if(incoming&&eta<.38){
+      const u=clamp((.38-eta)/.76,0,.5);
+      const prep=A.control(A.activeReady(l.clock+i*.83,1,lat),u,.5,incoming.foot||'R',.13,0);
+      pose=A.blend(pose,prep,smooth(.38,0,eta)*.85);
+    }
     if(g&&g.actor===i){
       const u=clamp((l.clock-g.start)/.65,0,1);
-      const p=g.kind==='kick'?A.kick(ready(),u,.48,g.foot,.65,!g.air,false):A.control(ready(),u,.25,g.foot,g.air?1.15:.13,0);
+      const p=g.kind==='kick'?A.kick(A.activeReady(l.clock+i*.83),u,.48,g.foot,.65,!g.air,false):A.control(A.activeReady(l.clock+i*.83),.5+u*.5,.5,g.foot,.13,0);
       pose=A.blend(pose,p,Math.sin(Math.PI*u));
     }
     a.p.root.position.set(a.x,0,a.z);a.p.root.rotation.y=a.yaw;
@@ -288,13 +315,13 @@ function liveStep(dt) {
   }
   if(g&&g.kind==='kick'&&!l.flight&&l.clock-g.start>=.31){
     const a=actors[g.actor],b=actors[g.target];
-    l.flight={start:l.clock,duration:clamp(Math.hypot(b.tx-a.x,b.tz-a.z)/7,.45,2),sx:a.x+Math.sin(a.yaw)*.5,sz:a.z+Math.cos(a.yaw)*.5,ex:b.tx,ez:b.tz,target:g.target,air:g.air};
+    l.flight={start:l.clock,duration:clamp(Math.hypot(b.tx-a.x,b.tz-a.z)/7,.45,2),sx:a.x+Math.sin(a.yaw)*.5,sz:a.z+Math.cos(a.yaw)*.5,ex:b.tx,ez:b.tz,target:g.target,air:g.air,foot:Math.random()<.5?'L':'R'};
   }
   if(g&&l.clock-g.start>=.65)l.gesture=null;
   if(l.flight){
     const f=l.flight,u=clamp((l.clock-f.start)/f.duration,0,1),b=actors[f.target];
     ball.position.set(lerp(f.sx,b.x,u),RADIUS+(f.air?1.5*4*u*(1-u):0),lerp(f.sz,b.z,u));
-    if(u>=1){l.owner=f.target;l.flight=null;l.passes++;l.wait=random(.45,1.5);l.gesture={kind:'receive',start:l.clock,actor:l.owner,foot:Math.random()<.5?'L':'R',air:f.air};}
+    if(u>=1){l.owner=f.target;l.flight=null;l.passes++;l.wait=random(.45,1.5);l.gesture={kind:'receive',start:l.clock,actor:l.owner,foot:f.foot,air:f.air};}
   }else{
     const a=actors[l.owner];ball.position.set(a.x+Math.sin(a.yaw)*.5,RADIUS,a.z+Math.cos(a.yaw)*.5);
     l.wait-=dt;

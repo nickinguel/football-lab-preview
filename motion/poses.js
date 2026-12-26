@@ -54,6 +54,27 @@ export function ready(p = zero(), low = 0) {
   return p;
 }
 
+/** Attente active : transfert de poids, flexion et contrepoids du buste. Temps en secondes. */
+export function activeReady(t, anticipation=0, lateral=0) {
+  const p=ready(zero(),0.18+0.45*anticipation);
+  const shift=0.65*Math.sin(t*2.8)+0.35*Math.sin(t*4.7);
+  const weight=clamp(shift*0.65+lateral*0.35,-1,1);
+  p.hipsY+=0.018*Math.sin(t*5.6)-0.025*anticipation;
+  p.bodyPos[0]=0.035*weight;
+  p.hips[2]=-0.045*weight;
+  p.spine[2]=0.055*weight;
+  p.spine[0]+=0.06*anticipation;
+  p.head[1]=0.08*Math.sin(t*1.8);
+  for(const k of ['L','R']){
+    const load=side(k)*weight;
+    p['thigh'+k][0]-=0.07*load;
+    p['shin'+k][0]+=0.13*load;
+    p['arm'+k][0]+=0.06*load;
+    p['arm'+k][2]+=side(k)*0.12*anticipation;
+  }
+  return p;
+}
+
 /**
  * Déplacements (2 à 13) : marche, trot, course, sprint, course arrière, pas chassés, selon la vitesse et le sens par rapport au corps.
  * ph : phase du cycle (radians) ; sp : vitesse (m/s) ; fwd, lat : part de la vitesse vers l'avant et vers la gauche (-1..1) ;
@@ -62,6 +83,7 @@ export function ready(p = zero(), low = 0) {
 export function locomotion(ph, sp, fwd, lat, acc, bank, carry) {
   const p = ready(zero(), 0);
   const g = clamp(sp / 8.5, 0, 1);
+  const jog = smooth(1.3, 3.2, sp);
   if (sp < 0.25) return p;
   const wBack = smooth(-0.3, -0.7, fwd), wSide = smooth(0.55, 0.85, Math.abs(lat)) * (1 - wBack);
   const wFwd = 1 - Math.max(wBack, wSide);
@@ -70,22 +92,22 @@ export function locomotion(ph, sp, fwd, lat, acc, bank, carry) {
   // Avant : marche, trot, course, sprint. La cuisse monte plus devant qu'elle ne part derrière, et de plus en plus avec la
   // vitesse ; au sprint, genou haut, talon qui remonte sous la fesse, coudes à angle droit, buste penché (fiche n° 54, point 2).
   {
-    const Af = (0.28 + 1.0 * g) * (carry ? 0.75 : 1), Ab = 0.22 + 0.28 * g;
+    const Af = (0.28 + 0.28 * jog + 0.75 * g) * (carry ? 0.75 : 1), Ab = 0.22 + 0.28 * g;
     const th = (x) => (x > 0 ? -Af * x : -Ab * x);
-    const heel = (ph2) => 0.15 + (0.2 + 1.9 * g * g) * Math.pow(Math.max(0, Math.sin(ph2 + Math.PI * 0.3)), 1.6);
+    const heel = (ph2) => 0.15 + (0.2 + 0.65 * jog + 1.25 * g * g) * Math.pow(Math.max(0, Math.sin(ph2 + Math.PI * 0.3)), 1.6);
     q.thighL = [th(s) - 0.05 * g, 0, 0.03];
     q.thighR = [th(-s) - 0.05 * g, 0, -0.03];
     q.shinL = [heel(ph), 0, 0];
     q.shinR = [heel(ph + Math.PI), 0, 0];
     q.footL = [-0.3 * s * g - 0.1, 0, 0]; q.footR = [0.3 * s * g - 0.1, 0, 0];
-    const Aa = (0.12 + 0.85 * g) * (carry ? 0.7 : 1);
+    const Aa = (0.12 + 0.28 * jog + 0.65 * g) * (carry ? 0.7 : 1);
     q.armL = [Aa * s - 0.05, 0, 0.1 + 0.04 * g]; q.armR = [-Aa * s - 0.05, 0, -0.1 - 0.04 * g];
-    const elbow = -(0.2 + 1.35 * g); // marche : bras presque tendus ; sprint : environ 90°
+    const elbow = -(0.2 + 0.65 * jog + 0.7 * g); // marche : bras presque tendus ; sprint : environ 90°
     q.foreL = [elbow - 0.25 * g * Math.max(0, -s), 0, 0]; q.foreR = [elbow - 0.25 * g * Math.max(0, s), 0, 0];
     q.spine = [0.03 + 0.2 * g * g + clamp(acc * 0.035, -0.22, 0.2) + (carry ? 0.05 : 0), -0.14 * g * s, 0];
     q.hips = [0, 0.16 * g * s + 0.06 * s, 0.04 * Math.sin(ph * 2) * (0.3 + g)];
     q.head = [-q.spine[0] * 0.8 + (carry ? 0.18 : 0), 0.05 * s * g, 0];
-    q.hipsY = -0.015 - 0.05 * g + (0.025 + 0.045 * g) * Math.abs(c);
+    q.hipsY = -0.015 - 0.05 * g + (0.025 + 0.045 * g + 0.035 * jog) * Math.abs(c);
   }
   // Course arrière (12) : pas courts et rapides, buste droit, regard vers le jeu.
   const b = zero();
@@ -100,13 +122,19 @@ export function locomotion(ph, sp, fwd, lat, acc, bank, carry) {
   // Pas chassés (13) : jambes qui s'écartent et se rejoignent, corps bas, bras ouverts.
   const l = zero();
   {
-    const open = 0.1 + 0.16 * (0.5 + 0.5 * s);
-    l.thighL = [-0.3, 0, open]; l.thighR = [-0.3, 0, -open];
-    l.shinL = [0.6, 0, 0]; l.shinR = [0.6, 0, 0];
-    l.footL = [-0.25, 0, -open * 0.5]; l.footR = [-0.25, 0, open * 0.5];
-    l.armL = [-0.25, 0, 0.35]; l.armR = [-0.25, 0, -0.35];
-    l.foreL = [-0.7, 0, 0]; l.foreR = [-0.7, 0, 0];
-    l.spine = [0.2, 0, 0]; l.head = [-0.15, Math.sign(lat) * 0.15, 0]; l.hipsY = -0.09 + 0.02 * Math.abs(c);
+    const direction = Math.sign(lat) || 1;
+    const lead = direction > 0 ? 'L' : 'R', trail = other(lead);
+    const reach = 0.12 + 0.35 * smooth(0.25, 2.8, sp);
+    const swingLead = Math.max(0, s), swingTrail = Math.max(0, -s);
+    l['thigh'+lead] = [-0.23 - 0.14*swingLead, 0, direction*(0.10+reach*swingLead)];
+    l['thigh'+trail] = [-0.23 - 0.14*swingTrail, 0, -direction*(0.12+reach*(1-swingTrail)*0.65)];
+    l['shin'+lead] = [0.38+0.55*swingLead,0,0];
+    l['shin'+trail] = [0.38+0.55*swingTrail,0,0];
+    l.footL = [-0.12,0,0]; l.footR = [-0.12,0,0];
+    l.armL = [-0.22+0.22*s,0,0.32]; l.armR = [-0.22-0.22*s,0,-0.32];
+    l.foreL = [-0.85,0,0]; l.foreR = [-0.85,0,0];
+    l.spine = [0.18,0,-direction*0.09]; l.head = [-0.12,0,direction*0.05];
+    l.hips = [0,0,0.06*s]; l.hipsY = -0.07+0.035*Math.abs(c);
   }
   let o = blend(p, q, smooth(0.25, 1.0, sp) * wFwd + (1 - wFwd) * 0);
   if (wBack > 0) o = blend(o, b, wBack);

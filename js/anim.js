@@ -1,0 +1,437 @@
+// Poses et mouvements des joueurs. Chaque pose donne des rotations (radians) aux pivots du personnage.
+// Conventions (personnage tourné vers +Z, sa gauche en +X) :
+//  - cuisse, bras : rotation.x négative = vers l'avant ; tibia : positive = genou plié ; avant-bras : négative = coude plié ;
+//  - buste, tête : rotation.x positive = penché en avant ;
+//  - écart (abduction) : rotation.z positive pour le côté gauche (L), négative pour le droit (R).
+// Les numéros entre parenthèses renvoient aux 39 mouvements de la fiche n° 54.
+
+const J = ['hips', 'spine', 'neck', 'head', 'armL', 'armR', 'foreL', 'foreR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'];
+export function zero() {
+  const p = { hipsY: 0, body: [0, 0, 0], bodyPos: [0, 0, 0] };
+  for (const k of J) p[k] = [0, 0, 0];
+  return p;
+}
+export function blend(a, b, w) {
+  if (w <= 0) return a;
+  if (w >= 1) return b;
+  const o = { hipsY: a.hipsY + (b.hipsY - a.hipsY) * w };
+  for (const k of [...J, 'body', 'bodyPos']) {
+    const x = a[k], y = b[k];
+    o[k] = [x[0] + (y[0] - x[0]) * w, x[1] + (y[1] - x[1]) * w, x[2] + (y[2] - x[2]) * w];
+  }
+  return o;
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// Interpolation par images clés [[u, valeur], ...]
+function key(u, ks) {
+  if (u <= ks[0][0]) return ks[0][1];
+  for (let i = 1; i < ks.length; i++) if (u <= ks[i][0]) {
+    const [u0, v0] = ks[i - 1], [u1, v1] = ks[i];
+    const t = smooth(0, 1, (u - u0) / (u1 - u0));
+    return v0 + (v1 - v0) * t;
+  }
+  return ks[ks.length - 1][1];
+}
+const side = (k) => (k === 'L' ? 1 : -1);
+const other = (k) => (k === 'L' ? 'R' : 'L');
+
+/** Position d'attente (1) : genoux fléchis, buste un peu en avant, bras prêts. */
+export function ready(p = zero(), low = 0) {
+  p.hipsY = -0.03 - 0.08 * low;
+  p.spine[0] = 0.1 + 0.15 * low;
+  p.head[0] = -0.08 - 0.1 * low;
+  for (const k of ['L', 'R']) {
+    p['thigh' + k] = [-0.18 - 0.25 * low, 0, side(k) * (0.06 + 0.06 * low)];
+    p['shin' + k] = [0.3 + 0.45 * low, 0, 0];
+    p['foot' + k] = [-0.1 - 0.15 * low, 0, 0];
+    p['arm' + k] = [-0.15 - 0.15 * low, 0, side(k) * (0.12 + 0.25 * low)];
+    p['fore' + k] = [-0.55 - 0.2 * low, 0, 0];
+  }
+  return p;
+}
+
+/**
+ * Déplacements (2 à 13) : marche, trot, course, sprint, course arrière, pas chassés, selon la vitesse et le sens par rapport au corps.
+ * ph : phase du cycle (radians) ; sp : vitesse (m/s) ; fwd, lat : part de la vitesse vers l'avant et vers la gauche (-1..1) ;
+ * acc : accélération dans le sens de la course (m/s²) ; bank : inclinaison en virage (radians) ; carry : avec le ballon (16).
+ */
+export function locomotion(ph, sp, fwd, lat, acc, bank, carry) {
+  const p = ready(zero(), 0);
+  const g = clamp(sp / 8.5, 0, 1);
+  if (sp < 0.25) return p;
+  const wBack = smooth(-0.3, -0.7, fwd), wSide = smooth(0.55, 0.85, Math.abs(lat)) * (1 - wBack);
+  const wFwd = 1 - Math.max(wBack, wSide);
+  const s = Math.sin(ph), c = Math.cos(ph);
+  const q = zero();
+  // Avant : marche, trot, course, sprint. La cuisse monte plus devant qu'elle ne part derrière, et de plus en plus avec la
+  // vitesse ; au sprint, genou haut, talon qui remonte sous la fesse, coudes à angle droit, buste penché (fiche n° 54, point 2).
+  {
+    const Af = (0.28 + 1.0 * g) * (carry ? 0.75 : 1), Ab = 0.22 + 0.28 * g;
+    const th = (x) => (x > 0 ? -Af * x : -Ab * x);
+    const heel = (ph2) => 0.15 + (0.2 + 1.9 * g * g) * Math.pow(Math.max(0, Math.sin(ph2 + Math.PI * 0.3)), 1.6);
+    q.thighL = [th(s) - 0.05 * g, 0, 0.03];
+    q.thighR = [th(-s) - 0.05 * g, 0, -0.03];
+    q.shinL = [heel(ph), 0, 0];
+    q.shinR = [heel(ph + Math.PI), 0, 0];
+    q.footL = [-0.3 * s * g - 0.1, 0, 0]; q.footR = [0.3 * s * g - 0.1, 0, 0];
+    const Aa = (0.12 + 0.85 * g) * (carry ? 0.7 : 1);
+    q.armL = [Aa * s - 0.05, 0, 0.1 + 0.04 * g]; q.armR = [-Aa * s - 0.05, 0, -0.1 - 0.04 * g];
+    const elbow = -(0.2 + 1.35 * g); // marche : bras presque tendus ; sprint : environ 90°
+    q.foreL = [elbow - 0.25 * g * Math.max(0, -s), 0, 0]; q.foreR = [elbow - 0.25 * g * Math.max(0, s), 0, 0];
+    q.spine = [0.03 + 0.2 * g * g + clamp(acc * 0.035, -0.22, 0.2) + (carry ? 0.05 : 0), -0.14 * g * s, 0];
+    q.hips = [0, 0.16 * g * s + 0.06 * s, 0.04 * Math.sin(ph * 2) * (0.3 + g)];
+    q.head = [-q.spine[0] * 0.8 + (carry ? 0.18 : 0), 0.05 * s * g, 0];
+    q.hipsY = -0.015 - 0.05 * g + (0.025 + 0.045 * g) * Math.abs(c);
+  }
+  // Course arrière (12) : pas courts et rapides, buste droit, regard vers le jeu.
+  const b = zero();
+  {
+    const A = 0.32;
+    b.thighL = [A * s - 0.15, 0, 0.05]; b.thighR = [-A * s - 0.15, 0, -0.05];
+    b.shinL = [0.45 + 0.4 * Math.max(0, -s), 0, 0]; b.shinR = [0.45 + 0.4 * Math.max(0, s), 0, 0];
+    b.armL = [-0.2 * s - 0.1, 0, 0.2]; b.armR = [0.2 * s - 0.1, 0, -0.2];
+    b.foreL = [-0.9, 0, 0]; b.foreR = [-0.9, 0, 0];
+    b.spine = [0.12, 0, 0]; b.head = [-0.1, 0, 0]; b.hipsY = -0.06;
+  }
+  // Pas chassés (13) : jambes qui s'écartent et se rejoignent, corps bas, bras ouverts.
+  const l = zero();
+  {
+    const open = 0.1 + 0.16 * (0.5 + 0.5 * s);
+    l.thighL = [-0.3, 0, open]; l.thighR = [-0.3, 0, -open];
+    l.shinL = [0.6, 0, 0]; l.shinR = [0.6, 0, 0];
+    l.footL = [-0.25, 0, -open * 0.5]; l.footR = [-0.25, 0, open * 0.5];
+    l.armL = [-0.25, 0, 0.35]; l.armR = [-0.25, 0, -0.35];
+    l.foreL = [-0.7, 0, 0]; l.foreR = [-0.7, 0, 0];
+    l.spine = [0.2, 0, 0]; l.head = [-0.15, Math.sign(lat) * 0.15, 0]; l.hipsY = -0.09 + 0.02 * Math.abs(c);
+  }
+  let o = blend(p, q, smooth(0.25, 1.0, sp) * wFwd + (1 - wFwd) * 0);
+  if (wBack > 0) o = blend(o, b, wBack);
+  if (wSide > 0) o = blend(o, l, wSide);
+  o.body = [0, 0, bank];
+  return o;
+}
+
+// ---------------------------------------------------------------- Transitions d'appuis (fiche n° 54, mouvements 6 à 10)
+
+/**
+ * Changement de direction piloté par MotionState.
+ * technique : 1 = coupe latérale, 2 = pas croisé, 3 = pivot.
+ * stance : 1 = pied gauche posé, 2 = pied droit posé.
+ */
+export function cut(p, angle, technique, phase, stance, speed) {
+  const sign = Math.sign(angle);
+  if (!sign) return p;
+  const amount = clamp(Math.abs(angle) / Math.PI, 0.12, 1);
+  const wave = Math.sin(phase * Math.PI * 2);
+  const lift = Math.max(0, Math.cos(phase * Math.PI * 2));
+  const planted = stance === 1 ? 'L' : stance === 2 ? 'R' : (phase < 0.5 ? 'L' : 'R');
+  const free = other(planted);
+  const grounded = stance === 0 || stance === 3 ? 0.55 : 1;
+  const load = amount * grounded;
+
+  // Le bassin et le buste amorcent le virage ; les bras compensent la rotation.
+  p.hips[1] += sign * 0.12 * amount;
+  p.spine[1] += sign * 0.18 * amount;
+  p.spine[2] -= sign * 0.12 * amount;
+  p.body[2] -= sign * 0.10 * amount;
+  p.hipsY -= 0.045 * amount;
+  p.armL[2] -= sign * 0.16 * amount;
+  p.armR[2] += sign * 0.16 * amount;
+
+  if (technique === 3) { // Pivot : appui fléchi, pied qui tourne, jambe libre qui passe autour.
+    p.thighL[0] -= 0.12 * amount; p.thighR[0] -= 0.12 * amount;
+    p['thigh' + planted][0] -= 0.32 * load;
+    p['shin' + planted][0] += 0.62 * load;
+    p['foot' + planted][1] += sign * 0.34 * load;
+    p['thigh' + free][0] -= (0.22 + 0.28 * lift) * amount;
+    p['thigh' + free][1] += sign * (0.22 + 0.24 * lift) * amount;
+    p['shin' + free][0] += 0.38 * lift * amount;
+    p['foot' + free][1] += sign * 0.16 * amount;
+    p['arm' + planted][0] -= 0.12 * amount;
+    p['arm' + free][0] += 0.18 * amount;
+  } else if (technique === 2) { // Pas croisé : la jambe libre traverse devant le bassin.
+    p['thigh' + planted][0] -= 0.18 * load;
+    p['shin' + planted][0] += 0.42 * load;
+    p['foot' + planted][1] += sign * 0.12 * load;
+    p['thigh' + free][0] -= 0.38 * amount * (0.65 + 0.35 * lift);
+    p['thigh' + free][1] += sign * 0.42 * amount;
+    p['thigh' + free][2] -= sign * 0.18 * amount;
+    p['shin' + free][0] += 0.52 * amount * lift;
+    p['arm' + free][0] -= 0.22 * amount;
+    p['arm' + planted][0] += 0.16 * amount;
+  } else { // Coupe latérale : pousser sur l'appui opposé à la nouvelle direction.
+    p['thigh' + planted][0] -= 0.34 * load;
+    p['shin' + planted][0] += 0.68 * load;
+    p['thigh' + planted][2] -= sign * 0.22 * amount;
+    p['thigh' + free][0] -= 0.26 * amount * lift;
+    p['thigh' + free][2] += sign * 0.30 * amount;
+    p['shin' + free][0] += 0.46 * amount * lift;
+    p['arm' + planted][2] -= sign * 0.24 * amount;
+    p['arm' + free][2] += sign * 0.20 * amount;
+  }
+  p.spine[0] += clamp(speed * 0.012, 0, 0.12) * amount;
+  return p;
+}
+
+/** Freinage : centre de gravité abaissé, appui fléchi et buste qui résiste à l'élan. */
+export function braking(p, stepsLeft, intense, phase) {
+  const load = intense ? 1 : 0.65;
+  const plant = phase < 0.5 ? 'L' : 'R';
+  const free = other(plant);
+  p.hipsY -= 0.055 * load;
+  p.spine[0] -= 0.16 * load;
+  p.head[0] += 0.08 * load;
+  p['thigh' + plant][0] -= 0.3 * load;
+  p['shin' + plant][0] += 0.72 * load;
+  p['foot' + plant][0] -= 0.22 * load;
+  p['thigh' + free][0] += 0.12 * load;
+  p['armL'][2] += 0.18 * load;
+  p['armR'][2] -= 0.18 * load;
+  p.spine[2] += (stepsLeft > 1 ? 0.06 : 0.12) * load;
+  return p;
+}
+
+// ---------------------------------------------------------------- Gestes avec ballon
+
+/** Frappe : passe de l'intérieur (20), passe longue et centre (21), tir (22), dégagement (25). k : pied qui frappe. */
+export function kick(p, u, c, k, power, inside, volley, supportAngle = 0, approachAngle = 0) {
+  const S = other(k), sk = side(k);
+  const pre = c - 0.17, post = c + 0.18;
+  p['thigh' + k] = [key(u, [[0, -0.05], [pre, 0.55 * power + 0.15], [c, -0.35 * power - 0.1], [post, -0.9 * power - 0.25], [1, -0.1]]),
+    inside ? key(u, [[0, 0], [pre, 0.4], [c, 0.75], [1, 0.1]]) * sk : 0,
+    volley ? key(u, [[0, 0], [pre, 0.8], [c, 1.25], [post, 1.1], [1, 0.1]]) * sk : (inside ? 0.12 * sk : 0)];
+  p['shin' + k] = [key(u, [[0, 0.25], [pre, 1.2 * power + 0.6], [c, 0.18], [post, 0.25], [1, 0.3]]), 0, 0];
+  p['foot' + k] = [key(u, [[0, 0], [c - 0.05, 0.3], [c, inside ? 0 : 0.45], [1, 0]]), inside ? 0.6 * sk : 0, 0];
+  p['thigh' + S] = [key(u, [[0, -0.1], [pre, -0.25], [c, -0.15], [post, 0.05], [1, -0.1]]), 0, -0.05 * sk];
+  p['shin' + S] = [key(u, [[0, 0.3], [c, 0.45], [1, 0.3]]), 0, 0];
+  // Le pied d'appui est orienté vers son emplacement réel, pas posé arbitrairement à côté du ballon.
+  p['thigh' + S][1] += clamp(supportAngle, -0.8, 0.8) * 0.22;
+  p['foot' + S][1] += clamp(supportAngle, -0.8, 0.8) * 0.32;
+  p.hips[1] += clamp(approachAngle, -1.2, 1.2) * 0.08;
+  // Bras opposé ouvert et en arrière (arc tendu), puis qui revient.
+  p['arm' + S] = [key(u, [[0, 0], [c, 0.25], [1, 0]]), 0, side(S) * key(u, [[0, 0.15], [pre, 0.6 + 0.6 * power], [c, 0.9 * power + 0.4], [post, 0.5], [1, 0.15]])];
+  p['fore' + S] = [-0.5, 0, 0];
+  p['arm' + k] = [key(u, [[0, 0], [pre, -0.35], [post, 0.3], [1, 0]]), 0, side(k) * 0.3];
+  p.spine = [key(u, [[0, 0.1], [pre, -0.05 * power], [c, 0.08 - 0.1 * power], [post, 0.25], [1, 0.1]]),
+    key(u, [[0, 0], [pre, -0.35 * sk * power], [c, 0], [post, 0.25 * sk], [1, 0]]), volley ? -0.35 * sk * smooth(0, c, u) : 0];
+  p.head = [0.2, 0, 0];
+  // Petit saut après la frappe forte (accompagnement).
+  p.hipsY = (power > 0.8 && !inside ? 0.06 * Math.sin(Math.PI * clamp((u - c) / 0.25, 0, 1)) : 0) - 0.04;
+  return p;
+}
+
+/** Tête (24), avec saut (14) si le ballon est haut : buste cambré puis fouetté vers l'avant. */
+export function header(p, u, c, jump) {
+  const h = jump ? 0.42 * Math.sin(Math.PI * clamp((u - (c - 0.3)) / 0.55, 0, 1)) : 0;
+  p.hipsY = h + key(u, [[0, -0.02], [c - 0.32, -0.12], [c - 0.25, 0], [1, -0.02]]);
+  p.spine[0] = key(u, [[0, 0.1], [c - 0.12, -0.38], [c, 0.25], [c + 0.15, 0.4], [1, 0.1]]);
+  p.neck[0] = key(u, [[0, 0], [c - 0.12, -0.3], [c, 0.25], [1, 0]]);
+  p.head[0] = key(u, [[0, -0.1], [c - 0.12, -0.25], [c, 0.2], [1, -0.05]]);
+  for (const k of ['L', 'R']) {
+    p['arm' + k] = [key(u, [[0, 0], [c - 0.12, -1.3], [c + 0.1, -0.6], [1, 0]]), 0, side(k) * key(u, [[0, 0.1], [c, 0.7], [1, 0.1]])];
+    p['fore' + k] = [-0.9, 0, 0];
+    p['thigh' + k] = [jump ? key(u, [[0, -0.1], [c, k === 'L' ? -0.5 : -0.1], [1, -0.1]]) : -0.1, 0, side(k) * 0.05];
+    p['shin' + k] = [jump ? key(u, [[0, 0.3], [c, 0.9], [1, 0.3]]) : 0.3, 0, 0];
+  }
+  return p;
+}
+
+/** Contrôle et première touche (19) : pied, cuisse, poitrine ou tête selon la hauteur du ballon. */
+export function control(p, u, c, k, height, directionDelta = 0) {
+  const sk = side(k), orient = clamp(directionDelta, -1.1, 1.1);
+  if (height < 0.45) { // amorti du pied, intérieur, puis touche orientée
+    p['thigh' + k] = [key(u, [[0, -0.1], [c - 0.1, -0.45], [c + 0.1, -0.15], [1, -0.1]]), 0.5 * sk, 0.15 * sk];
+    p['shin' + k] = [key(u, [[0, 0.3], [c - 0.1, 0.45], [c, 0.3], [1, 0.3]]), 0, 0];
+    p['foot' + k] = [0, 0.7 * sk * smooth(0, c, u) * (1 - smooth(c + 0.1, 1, u)) + orient * 0.3, 0];
+    p['thigh' + k][1] += orient * 0.18;
+    p.spine[0] = 0.22; p.spine[1] += orient * 0.12; p.head[0] = 0.35;
+  } else if (height < 1.1) { // amorti de la cuisse
+    p['thigh' + k] = [key(u, [[0, -0.1], [c - 0.12, -1.25], [c + 0.08, -0.9], [1, -0.1]]), 0, 0.05 * sk];
+    p['shin' + k] = [key(u, [[0, 0.3], [c - 0.12, 1.4], [1, 0.3]]), 0, 0];
+    p.spine[0] = 0.12; p.head[0] = 0.45;
+    p['arm' + other(k)][2] = side(other(k)) * 0.5;
+  } else { // amorti de la poitrine (ou de la tête si très haut)
+    p.spine[0] = key(u, [[0, 0.1], [c - 0.1, -0.35], [c + 0.12, 0.05], [1, 0.1]]);
+    p.head[0] = height > 1.8 ? key(u, [[0, 0], [c - 0.1, -0.35], [c, 0.1], [1, 0]]) : 0.35;
+    p.hipsY = -0.06;
+    for (const kk of ['L', 'R']) { p['arm' + kk] = [-0.25, 0, side(kk) * 0.75]; p['fore' + kk] = [-0.6, 0, 0]; p['shin' + kk] = [0.45, 0, 0]; }
+  }
+  return p;
+}
+
+/** Contrôle manqué : le ballon échappe, le joueur se penche et ouvre les bras. */
+export function miscontrol(p, u, c, k) {
+  const w = smooth(c - 0.1, c + 0.15, u) * (1 - smooth(0.75, 1, u));
+  p.spine[0] += 0.3 * w; p.head[0] += 0.35 * w;
+  p['arm' + k][2] += side(k) * 0.7 * w; p['arm' + other(k)][2] += side(other(k)) * 0.5 * w;
+  p['thigh' + k][0] -= 0.4 * w; p['shin' + k][0] += 0.5 * w;
+  return p;
+}
+
+/** Rentrée de touche (26) : ballon derrière la tête à deux mains, corps cambré, puis lancer. */
+export function throwIn(p, u, c) {
+  for (const k of ['L', 'R']) {
+    p['arm' + k] = [key(u, [[0, -0.5], [c - 0.25, -2.9], [c, -2.2], [c + 0.15, -1.3], [1, -0.3]]), 0, side(k) * 0.25];
+    p['fore' + k] = [key(u, [[0, -0.8], [c - 0.25, -1.5], [c, -0.6], [c + 0.15, -0.15], [1, -0.4]]), 0, 0];
+  }
+  p.spine[0] = key(u, [[0, 0.05], [c - 0.2, -0.35], [c, 0.1], [c + 0.2, 0.35], [1, 0.1]]);
+  p.head[0] = key(u, [[0, 0], [c - 0.2, -0.3], [c, 0.1], [1, 0]]);
+  p.thighL = [key(u, [[0, -0.1], [c, -0.45], [1, -0.2]]), 0, 0.05]; p.shinL = [0.35, 0, 0];
+  p.thighR = [0.25, 0, -0.05]; p.shinR = [0.25, 0, 0]; p.footR = [0.45, 0, 0];
+  return p;
+}
+
+/** Protection du ballon (17) : de profil, appuis larges, bras écarté vers l'adversaire. */
+export function shield(p, armSide) {
+  p.hipsY = -0.1; p.spine = [0.25, 0, 0]; p.head = [0.15, 0, 0];
+  for (const k of ['L', 'R']) { p['thigh' + k] = [-0.35, 0, side(k) * 0.22]; p['shin' + k] = [0.7, 0, 0]; }
+  p['arm' + armSide] = [-0.3, 0, side(armSide) * 0.9]; p['fore' + armSide] = [-0.3, 0, 0];
+  p['arm' + other(armSide)] = [-0.2, 0, side(other(armSide)) * 0.3]; p['fore' + other(armSide)] = [-0.8, 0, 0];
+  return p;
+}
+
+// ---------------------------------------------------------------- Défense et duels
+
+/** Tacle debout (29) : fente, jambe tendue vers le ballon, jambe d'appui fléchie. Aussi : aller couper une passe (28). */
+export function lunge(p, u, c, k, depth = 1) {
+  const S = other(k), w = smooth(0, c, u) * (1 - smooth(c + 0.25, 1, u)) * depth;
+  p.hipsY = p.hipsY * (1 - w) - 0.28 * w;
+  p['thigh' + k] = [-1.0 * w + p['thigh' + k][0] * (1 - w), 0, side(k) * 0.25 * w];
+  p['shin' + k] = [0.15 * w + p['shin' + k][0] * (1 - w), 0, 0];
+  p['foot' + k] = [0, side(k) * 0.6 * w, 0];
+  p['thigh' + S] = [0.35 * w + p['thigh' + S][0] * (1 - w), 0, 0];
+  p['shin' + S] = [1.25 * w + p['shin' + S][0] * (1 - w), 0, 0];
+  p.spine[0] = p.spine[0] * (1 - w) + 0.42 * w;
+  p['arm' + k][2] = side(k) * 0.6 * w; p['arm' + S] = [-0.6 * w, 0, side(S) * 0.4 * w];
+  return p;
+}
+
+/** Joueur bousculé ou dépossédé : déséquilibre bref. */
+export function stagger(p, u) {
+  const w = Math.sin(Math.PI * clamp(u, 0, 1));
+  p.spine[0] += -0.2 * w; p.spine[2] += 0.25 * w; p.head[0] -= 0.2 * w;
+  p.armL[2] += 0.7 * w; p.armR[2] -= 0.7 * w; p.armL[0] -= 0.4 * w; p.armR[0] -= 0.4 * w;
+  return p;
+}
+
+/** Chute et relevé (32) : tombe en avant, mains au sol, reste un instant, puis se relève (mains, genou, pieds). */
+export function fallAndRise(p, u) {
+  const down = key(u, [[0, 0], [0.18, 1], [0.62, 1], [0.92, 0]]);
+  const kneel = key(u, [[0.6, 0], [0.72, 1], [0.86, 1], [0.95, 0]]);
+  p.body = [1.45 * down * (1 - kneel * 0.6), 0, 0.15 * down];
+  p.hipsY = -0.75 * kneel * 0;
+  for (const k of ['L', 'R']) {
+    p['arm' + k] = [-2.0 * down, 0, side(k) * 0.45 * down];
+    p['fore' + k] = [-0.6 * down, 0, 0];
+    p['thigh' + k] = [0.1 * down - (k === 'L' ? 1.2 : 0.2) * kneel, 0, 0];
+    p['shin' + k] = [0.3 * down + (k === 'L' ? 1.4 : 1.8) * kneel, 0, 0];
+  }
+  p.spine[0] = 0.1 * down + 0.4 * kneel; p.head[0] = -0.6 * down;
+  p.bodyPos = [0, -0.35 * kneel, 0];
+  return p;
+}
+
+// ---------------------------------------------------------------- Gardien
+
+/** Position de base du gardien (33) : genoux fléchis, mains devant à hauteur de taille. */
+export function keeperStance(p) {
+  ready(p, 0.9);
+  for (const k of ['L', 'R']) { p['arm' + k] = [-0.55, 0, side(k) * 0.45]; p['fore' + k] = [-0.7, 0, 0]; }
+  return p;
+}
+
+/** Plongeon (35) : d = 1 vers sa gauche, -1 vers sa droite ; level 0 bas, 1 mi-hauteur, 2 haut ; catch : le ballon reste dans les mains. */
+export function dive(p, u, c, d, level, catchIt) {
+  const fly = key(u, [[0, 0], [c - 0.12, 0.05], [c, 1], [c + 0.2, 1], [0.78, 1], [0.97, 0]]);
+  const up = level * 0.35 * Math.sin(Math.PI * clamp((u - (c - 0.15)) / 0.35, 0, 1));
+  p.body = [0.15 * fly, 0, d * (1.25 - 0.1 * level) * fly];
+  p.bodyPos = [d * 0.9 * smooth(c - 0.15, c + 0.1, u) * fly, up + 0.18 * fly, 0];
+  p.hipsY = key(u, [[0, -0.12], [c - 0.15, -0.22], [c, 0], [1, -0.05]]);
+  const reach = catchIt ? -1.9 : -2.7;
+  for (const k of ['L', 'R']) {
+    p['arm' + k] = [reach * fly + -0.55 * (1 - fly), 0, side(k) * (catchIt ? 0.2 : 0.35) * fly + side(k) * 0.45 * (1 - fly)];
+    p['fore' + k] = [-0.25 * fly - 0.7 * (1 - fly), 0, 0];
+    p['thigh' + k] = [-0.2, 0, side(k) * 0.1];
+    p['shin' + k] = [0.4, 0, 0];
+  }
+  // Jambe du côté du plongeon : pas de côté puis poussée (pas croisé absent chez l'élite, fiche n° 54 point 4).
+  const kk = d > 0 ? 'L' : 'R';
+  p['thigh' + kk][2] = side(kk) * key(u, [[0, 0.1], [c - 0.15, 0.4], [c, 0.25], [1, 0.1]]);
+  p.spine[0] = 0.1; p.head[0] = -0.2;
+  return p;
+}
+
+/** Se faire grand (36) : bras et jambes écartés face au tireur. */
+export function makeBig(p, u) {
+  const w = Math.sin(Math.PI * clamp(u, 0, 1));
+  p.hipsY = -0.12 * w;
+  for (const k of ['L', 'R']) { p['arm' + k] = [-0.3 * w, 0, side(k) * 1.15 * w]; p['fore' + k] = [-0.2, 0, 0]; p['thigh' + k] = [-0.15, 0, side(k) * 0.35 * w]; p['shin' + k] = [0.35, 0, 0]; }
+  p.spine[0] = 0.12;
+  return p;
+}
+
+/** Prise du ballon debout (37) : bras devant, mains en corbeille, ballon ramené contre la poitrine. */
+export function catchBall(p, u, c) {
+  for (const k of ['L', 'R']) {
+    p['arm' + k] = [key(u, [[0, -0.5], [c, -1.45], [1, -0.9]]), 0, side(k) * 0.2];
+    p['fore' + k] = [key(u, [[0, -0.6], [c, -0.35], [1, -1.6]]), 0, 0];
+  }
+  p.spine[0] = key(u, [[0, 0.12], [c, 0.3], [1, 0.15]]); p.hipsY = -0.06;
+  return p;
+}
+
+/** Ballon tenu dans les mains contre la poitrine. */
+export function holdBall(p) {
+  for (const k of ['L', 'R']) { p['arm' + k] = [-0.9, 0, side(k) * 0.15]; p['fore' + k] = [-1.6, 0, 0]; }
+  return p;
+}
+
+/** Relance à la main (38) : lancer par-dessus l'épaule (bras droit). */
+export function handThrow(p, u, c) {
+  p.armR = [key(u, [[0, -0.9], [c - 0.2, 0.7], [c, -2.6], [c + 0.2, -1.2], [1, -0.2]]), 0, -0.3];
+  p.foreR = [key(u, [[0, -1.5], [c - 0.2, -1.2], [c, -0.1], [1, -0.4]]), 0, 0];
+  p.armL = [key(u, [[0, -0.9], [c - 0.2, -1.4], [c, -0.3], [1, 0]]), 0, 0.3];
+  p.spine = [key(u, [[0, 0.1], [c - 0.2, -0.1], [c + 0.15, 0.3], [1, 0.1]]), key(u, [[0, 0], [c - 0.2, -0.6], [c + 0.15, 0.35], [1, 0]]), 0];
+  p.thighL = [key(u, [[0, -0.1], [c, -0.5], [1, -0.1]]), 0, 0.05]; p.shinL = [0.3, 0, 0];
+  return p;
+}
+
+/** Feinte de corps (18) : le haut du corps part d'un côté (épaule, tête, jambe en fente), puis le joueur repart de l'autre. */
+export function feint(p, u, c, d = 1) {
+  const w = key(u, [[0, 0], [c, 1], [c + 0.2, -0.6], [1, 0]]);
+  p.spine[2] += -0.35 * d * w; p.spine[1] += 0.3 * d * w; p.head[2] += -0.2 * d * w;
+  const k = d > 0 ? 'L' : 'R';
+  p['thigh' + k][2] += side(k) * 0.35 * Math.max(0, w); p['shin' + k][0] += 0.3 * Math.max(0, w);
+  p.hipsY -= 0.06 * Math.abs(w);
+  return p;
+}
+
+
+// Application commune des poses (replay et laboratoire).
+function lerpPoseAngle(a, b, t) {
+  const tau = 2 * Math.PI;
+  return a + (((b - a + Math.PI) % tau + tau) % tau - Math.PI) * t;
+}
+export function applyPose(j, p, wall) {
+  const keys = ['spine', 'neck', 'head', 'armL', 'armR', 'foreL', 'foreR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'];
+  const alpha = 1 - Math.exp(-Math.max(0, wall) / 0.055);
+  if (!j.renderPose) {
+    j.renderPose = Object.fromEntries(keys.map((key) => [key, [...p[key]]]));
+    j.renderPose.hips = [...p.hips]; j.renderPose.body = [...p.body]; j.renderPose.bodyPos = [...p.bodyPos];
+    j.renderPose.hipsY = p.hipsY;
+  } else {
+    const r = j.renderPose;
+    for (const key of [...keys, 'hips', 'body']) for (let axis = 0; axis < 3; axis++) {
+      r[key][axis] = lerpPoseAngle(r[key][axis], p[key][axis], alpha);
+    }
+    for (let axis = 0; axis < 3; axis++) r.bodyPos[axis] += (p.bodyPos[axis] - r.bodyPos[axis]) * alpha;
+    r.hipsY += (p.hipsY - r.hipsY) * alpha;
+  }
+  const r = j.renderPose;
+  for (const key of keys) j[key].rotation.set(r[key][0], r[key][1], r[key][2], 'YXZ');
+  j.hips.position.y = 0.98 + r.hipsY;
+  j.hips.rotation.set(r.hips[0], r.hips[1], r.hips[2], 'YXZ');
+  j.body.rotation.set(r.body[0], r.body[1], r.body[2]);
+  j.body.position.set(r.bodyPos[0], r.bodyPos[1], r.bodyPos[2]);
+}

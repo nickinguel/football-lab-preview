@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=2';
+import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=26';
 
 const canvas = document.getElementById('lab');
 const $ = (id) => document.getElementById(id);
@@ -262,7 +262,7 @@ function liveStep(dt) {
     const target=choices[Math.floor(Math.random()*choices.length)];
     const b=actors[target];
     b.tx=clamp(b.x+random(-2,2),-12,12);b.tz=clamp(b.z+random(-2.5,2.5),-8,8);
-    l.gesture={kind:'kick',start:l.clock,actor:l.owner,target,foot:Math.random()<.5?'L':'R',air:Math.random()<.3};
+    l.gesture={kind:'kick',start:l.clock,actor:l.owner,target,foot:Math.random()<.5?'L':'R',air:Math.random()<.45,launched:false};
   }
   const g=l.gesture;
   for(let i=0;i<actors.length;i++){
@@ -321,26 +321,28 @@ function liveStep(dt) {
       pose=A.blend(pose,prep,smooth(.75,.25,eta));
     }
     if(g&&g.actor===i){
-      const u=clamp((l.clock-g.start)/.65,0,1);
-      const p=g.kind==='kick'?A.kick(A.activeReady(l.clock+i*.83),u,.48,g.foot,.65,!g.air,false):A.turningReceive(l.clock+i*.83,.65+.35*u,turn,g.foot);
+      const u=clamp((l.clock-g.start)/(g.kind==='kick'&&g.air?.95:.65),0,1);
+      const p=g.kind==='kick'?A.kick(A.activeReady(l.clock+i*.83),u,.48,g.foot,g.air?.95:.65,!g.air,false):A.turningReceive(l.clock+i*.83,.65+.35*u,turn,g.foot);
       pose=A.blend(pose,p,g.kind==='receive'?1-smooth(.1,1,u):Math.sin(Math.PI*u));
     }
     a.p.root.position.set(a.x,0,a.z);a.p.root.rotation.y=a.yaw;
     A.applyPose(a.p,pose,Math.max(dt,1/120),true);
   }
-  if(g&&g.kind==='kick'&&!l.flight&&l.clock-g.start>=.31){
+  if(g&&g.kind==='kick'&&!g.launched&&!l.flight&&l.clock-g.start>=(g.air?.456:.312)){
+    g.launched=true;
     const a=actors[g.actor],b=actors[g.target];
     const sx=ball.position.x,sz=ball.position.z;
     const ex=b.x+Math.sin(b.yaw)*.48,ez=b.z+Math.cos(b.yaw)*.48;
-    l.flight={start:l.clock,duration:clamp(Math.hypot(ex-sx,ez-sz)/7,.45,2),sx,sz,ex,ez,target:g.target,air:false,foot:Math.random()<.5?'L':'R'};
+    l.flight={start:l.clock,duration:clamp(Math.hypot(ex-sx,ez-sz)/(g.air?10:7),.55,2),sx,sz,ex,ez,target:g.target,air:g.air,foot:Math.random()<.5?'L':'R'};
     l.owner=-1;
   }
-  if(g&&l.clock-g.start>=.65)l.gesture=null;
+  if(g&&l.clock-g.start>=(g.kind==='kick'&&g.air?.95:.65))l.gesture=null;
   if(l.flight){
     const f=l.flight,u=clamp((l.clock-f.start)/f.duration,0,1);
     const px=ball.position.x,pz=ball.position.z;
     const nx=lerp(f.sx,f.ex,u),nz=lerp(f.sz,f.ez,u);
     const dx=nx-px,dz=nz-pz;
+    const height=RADIUS+(f.air?4*u*(1-u)*Math.min(2.2,Math.hypot(f.ex-f.sx,f.ez-f.sz)*.22):0);
     let hit=null;
     // Contact balayé : ne pas traverser le volume approximatif des pieds.
     for(let i=0;i<actors.length;i++){
@@ -349,7 +351,7 @@ function liveStep(dt) {
       const len=dx*dx+dz*dz;
       const t=len>0?clamp(((a.x-px)*dx+(a.z-pz)*dz)/len,0,1):0;
       const cx=px+dx*t,cz=pz+dz*t;
-      if(Math.hypot(cx-a.x,cz-a.z)<.43&&(!hit||t<hit.t))hit={a,i,t,cx,cz};
+      if(height<.35&&Math.hypot(cx-a.x,cz-a.z)<.43&&(!hit||t<hit.t))hit={a,i,t,cx,cz};
     }
     if(hit){
       const {a,i,cx,cz}=hit;
@@ -365,7 +367,7 @@ function liveStep(dt) {
         l.loose={vx:rx/norm*1.8,vz:rz/norm*1.8};l.gesture=null;
       }
     }else{
-      ball.position.set(nx,RADIUS,nz);
+      ball.position.set(nx,height,nz);
       if(u>=1){l.flight=null;l.loose={vx:dx/Math.max(dt,.001)*.35,vz:dz/Math.max(dt,.001)*.35};}
     }
   }else if(l.owner<0){

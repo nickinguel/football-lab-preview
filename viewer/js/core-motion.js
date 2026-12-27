@@ -17,13 +17,13 @@ export function interpolate(a, b, t) {
 }
 // Actual Core carry touch; source frames, not estimated ball arrivals.
 export function carryContactFromFrame(frame) {
-	const ball=frame.ball,at=ball.carryTouchAt;
-	if(!Number.isFinite(at)||at<0||Math.abs(frame.time-at)>.025||ball.carrier<0)return null;
-	const p=frame.players.find(p=>p.id===ball.carrier);
-	if(!p)return null;
-	const lateral=-Math.sin(p.facing)*(ball.x-p.x)+Math.cos(p.facing)*(ball.y-p.y);
-	const foot=Math.abs(lateral)>.08?(lateral>0?'L':'R'):p.motion.stance==='Left'?'R':p.motion.stance==='Right'?'L':p.motion.phase<.5?'R':'L';
-	return {time:at,player:p.id,x:ball.x,y:ball.y,foot};
+	const ball=frame.ball,c=ball.carryContact;
+	// No invented foot or contact for legacy/receive-only frames.
+	if(!c||c.player!==ball.carrier||!Number.isFinite(c.time)||c.time<0||
+		frame.time-c.time<-.000001||frame.time-c.time>.12||
+		!['Left','Right'].includes(c.foot)||!['Sole','Instep'].includes(c.surface)||
+		![c.point?.x,c.point?.y,c.point?.z].every(Number.isFinite))return null;
+	return {time:c.time,player:c.player,x:c.point.x,y:c.point.y,foot:c.foot==='Left'?'L':'R',surface:c.surface};
 }
 export function bodyPose(p, ball, time) {
 	const m = p.motion, g = m.gesture;
@@ -45,7 +45,7 @@ export function bodyPose(p, ball, time) {
 	if(carrier && ball.carryContact && ball.carryContact.player===p.id && (!g||g.kind==='None'||g.stage==='None')){
 		const e=ball.carryContact,dx=e.x-p.x,dy=e.y-p.y;
 		const lateral=-Math.sin(fa)*dx+Math.cos(fa)*dy,forward=Math.cos(fa)*dx+Math.sin(fa)*dy;
-		if(Math.hypot(dx,dy)<1.15)pose=A.carryTouch(pose,time-e.time,e.foot,lateral,forward);
+		if(Math.hypot(dx,dy)<1.15)pose=A.carryTouch(pose,time-e.time,e.foot,lateral,forward,e.surface);
 	}
 	if(g && g.kind!=='None' && g.stage!=='None'){
 		const anticipation=({Control:.22,ThrowIn:.72,Header:.24,Tackle:.24,Interception:.20,Feint:.14}[g.kind]??clamp(.32+Math.abs(g.approachAngle||0)*.18,.28,.68));

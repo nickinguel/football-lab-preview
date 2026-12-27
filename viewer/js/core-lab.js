@@ -125,7 +125,9 @@ function render(now){
 		const planted=!airborne&&(active||p.motion.stance!=='None');
 		A.applyPose(j,bodyPose(p,ball,time),1,planted);
 		const pivot=!active&&p.motion.transition==='Cut'&&p.motion.technique==='Pivot';
-		A.anchorSupport(j,pivot&&p.motion.stance==='Left'?'L':pivot&&p.motion.stance==='Right'?'R':null,.75);
+		const contact=ball.carryContact;
+		const sole=!active&&ball.carrier===p.id&&contact?.player===p.id&&contact.surface==='Sole'&&time-contact.time>=-.08&&time-contact.time<=.12&&Math.hypot(contact.x-p.x,contact.y-p.y)<1.15;
+		A.anchorSupport(j,sole?(contact.foot==='L'?'R':'L'):pivot&&p.motion.stance==='Left'?'L':pivot&&p.motion.stance==='Right'?'R':null,.75);
 	}
 	for(const [id,j] of actors)if(!visible.has(id))j.root.visible=false;
 	const active=(chosenOpposed||chosenBallPhysics)?f.players.filter(p=>Math.hypot(p.x-ball.x,p.y-ball.y)<18):f.players;

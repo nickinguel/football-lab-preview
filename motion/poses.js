@@ -139,8 +139,25 @@ export function locomotion(ph, sp, fwd, lat, acc, bank, carry) {
   let o = blend(p, q, smooth(0.25, 1.0, sp) * wFwd + (1 - wFwd) * 0);
   if (wBack > 0) o = blend(o, b, wBack);
   if (wSide > 0) o = blend(o, l, wSide);
-  o.body = [0, 0, bank];
-  return o;
+  return turnBalance(o, bank);
+}
+
+/** Transfert d'appui local, jamais de roulis du personnage entier. */
+export function turnBalance(p, bank) {
+  const lean = clamp(bank, -.18, .18);
+  p.body[2] = 0;
+  p.hips[2] += lean*.25;
+  p.spine[2] += lean*.55;
+  p.head[2] -= lean*.35;
+  p.bodyPos[0] += lean*.22;
+  p.hipsY -= Math.abs(lean)*.18;
+  for (const k of ['L','R']) {
+    const load=Math.max(0,side(k)*lean);
+    p['thigh'+k][0] -= load*.65;
+    p['shin'+k][0] += load*1.3;
+    p['arm'+k][2] += side(k)*Math.abs(lean)*.5;
+  }
+  return p;
 }
 
 /** Phase Core : gauche à 0, droite à .5. Trajectoire de cheville pendant
@@ -180,10 +197,11 @@ export function gestureWeight(u, c) {
 }
 
 /** Accent d'une touche de conduite réellement enregistrée, sans déplacer le ballon. */
-export function carryTouch(p, elapsed, foot, lateral, forward) {
+export function carryTouch(p, elapsed, foot, lateral, forward, surface='Instep') {
   const w = smooth(-.12, 0, elapsed) * (1-smooth(0,.17,elapsed));
   if (!w) return p;
   const sign=side(foot), support=other(foot);
+  if(surface==='Sole') return soleCarry(p,w,foot,lateral,forward);
   const target=clamp(forward,.10,.67);
   p['thigh'+foot][0] += (-.30-.55*target-p['thigh'+foot][0])*w*.85;
   p['shin'+foot][0] += (.24-p['shin'+foot][0])*w*.85;
@@ -195,6 +213,32 @@ export function carryTouch(p, elapsed, foot, lateral, forward) {
   p.bodyPos[0] -= sign*.045*w;
   p['arm'+support][2] += side(support)*.22*w;
   p.spine[0] += .05*w;
+  return p;
+}
+
+/** Semelle : le pied libre monte au-dessus du ballon, l'appui opposé fléchit.
+ * La cible est exprimée dans le repère du joueur (m), pas une trajectoire du ballon.
+ * Longueurs du rig courant, approximation à deux segments ; aucun déplacement Core.
+ */
+function soleCarry(p,w,foot,lateral,forward) {
+  const sign=side(foot), support=other(foot);
+  p.hipsY -= .075*w;
+  p.bodyPos[0] -= sign*.07*w;
+  const z=clamp(forward,.04,.60), down=Math.max(.20,.92+p.hipsY-.29);
+  const d=clamp(Math.hypot(z,down),.10,.895);
+  const upper=Math.acos(clamp((.44**2+d*d-.46**2)/(.88*d),-1,1));
+  const knee=Math.PI-Math.acos(clamp((.44**2+.46**2-d*d)/(2*.44*.46),-1,1));
+  const thigh=-Math.atan2(z,down)-upper;
+  p['thigh'+foot][0]+=(thigh-p['thigh'+foot][0])*w;
+  p['shin'+foot][0]+=(knee-p['shin'+foot][0])*w;
+  p['foot'+foot][0]+=(-thigh-knee-p['foot'+foot][0])*w;
+  p['thigh'+foot][2]+=(clamp(lateral*1.35,-.42,.42)-p['thigh'+foot][2])*w;
+  p['shin'+support][0]+=.20*w;
+  p['thigh'+support][0]-=.10*w;
+  p['arm'+support][2]+=side(support)*.26*w;
+  p['arm'+foot][2]+=sign*.12*w;
+  p.spine[0]+=.08*w;
+  p.head[0]-=.05*w;
   return p;
 }
 

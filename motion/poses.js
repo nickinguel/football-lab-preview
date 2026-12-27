@@ -437,3 +437,30 @@ export function feint(p, u, c, d = 1) {
   p.hipsY -= 0.06 * Math.abs(w);
   return p;
 }
+
+/** Réception en rotation : regard, épaules, transfert d'appui et pied libre.
+ * angle = direction du ballon relativement au bassin ; phase 0..1, contact à .65.
+ */
+export function turningReceive(t, phase, angle, foot) {
+  const u=clamp(phase,0,1), k=foot, support=other(k), sign=side(k);
+  const turn=clamp(angle,-1.65,1.65);
+  const w=smooth(0,.28,u)*(1-smooth(.72,1,u));
+  const lift=smooth(.18,.55,u)*(1-smooth(.65,.96,u));
+  const p=activeReady(t,w,0);
+  p.head[1]=turn*.55*w;
+  p.spine[1]=turn*.34*w;
+  p.hips[1]=turn*.16*w;
+  p.bodyPos[0]=-sign*.075*w;
+  p.hipsY-=.055*w;
+  p.spine[2]=-sign*.13*w;
+  p['thigh'+support][0]-=.15*w;
+  p['shin'+support][0]+=.25*w;
+  p['thigh'+k][0]-=.42*lift;
+  p['thigh'+k][1]=turn*.45*lift+sign*.25*lift;
+  p['thigh'+k][2]+=sign*.28*lift;
+  p['shin'+k][0]+=.48*lift;
+  p['foot'+k][1]=turn*.35*lift+sign*.45*lift;
+  p['arm'+support][2]+=side(support)*.45*w;
+  p['arm'+k][0]-=.28*w;
+  return p;
+}

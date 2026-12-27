@@ -248,15 +248,16 @@ function activePlayers() {
 }
 function resetLive() {
   const list=activePlayers();
-  live={clock:0, actors:list.map((p,i)=>({p,x:(i%2?1:-1)*(3+Math.floor(i/2)*1.4),z:i<2?0:(i%4<2?1:-1)*(2+Math.floor(i/4)*2),yaw:0,phase:i*1.7,v:0,vx:0,vz:0,tx:0,tz:0})),owner:0,flight:null,wait:0.8,gesture:null,passes:0};
+  live={clock:0, actors:list.map((p,i)=>({p,x:(i%2?1:-1)*(3+Math.floor(i/2)*1.4),z:i<2?0:(i%4<2?1:-1)*(2+Math.floor(i/4)*2),yaw:0,yawRate:0,phase:i*1.7,v:0,vx:0,vz:0,tx:0,tz:0})),owner:0,flight:null,wait:0.8,gesture:null,passes:0};
   for(const a of live.actors){a.tx=a.x;a.tz=a.z;}
+  const a=live.actors[0];ball.position.set(a.x,RADIUS,a.z+.5);
 }
 function liveStep(dt) {
   if(!live || live.actors.length!==activePlayers().length) resetLive();
   const l=live; l.clock+=dt;
   const actors=l.actors;
-  const owner=actors[l.owner];
-  if(!l.flight && !l.gesture && l.wait<=0){
+  const owner=actors[l.owner]||{x:ball.position.x,z:ball.position.z};
+  if(l.owner>=0 && !l.flight && !l.gesture && l.wait<=0){
     const choices=actors.map((a,i)=>i).filter(i=>i!==l.owner);
     const target=choices[Math.floor(Math.random()*choices.length)];
     const b=actors[target];
@@ -271,12 +272,15 @@ function liveStep(dt) {
     }
     const dx=a.tx-a.x,dz=a.tz-a.z,d=Math.hypot(dx,dz);
     // Orientation vers le jeu, indépendante de la direction de déplacement.
-    const look=g&&g.actor===i&&g.kind==='kick'?actors[g.target]:l.flight?actors[l.flight.target]===a?actors[l.owner]:{x:l.flight.ex,z:l.flight.ez}:owner;
+    const look=g&&g.actor===i&&g.kind==='kick'?actors[g.target]:l.flight?{x:ball.position.x,z:ball.position.z}:owner;
     const lx=look.x-a.x,lz=look.z-a.z;
     const desiredYaw=Math.hypot(lx,lz)>.15?Math.atan2(lx,lz):a.yaw;
     const turn=Math.atan2(Math.sin(desiredYaw-a.yaw),Math.cos(desiredYaw-a.yaw));
-    const yawStep=clamp(turn,-3.1*dt,3.1*dt);
+    const desiredRate=clamp(turn*4,-3.1,3.1);
+    a.yawRate+=(desiredRate-a.yawRate)*(1-Math.exp(-dt*9));
+    const yawStep=a.yawRate*dt;
     a.yaw+=yawStep;
+    if(l.owner<0&&!l.flight){a.tx=ball.position.x;a.tz=ball.position.z;}
     const targetSpeed=i===l.owner?0:Math.min(3.5,Math.sqrt(2*4*d));
     const oldSpeed=a.v;
     const vx=d>.04?dx/d*targetSpeed:0,vz=d>.04?dz/d*targetSpeed:0;
@@ -300,31 +304,75 @@ function liveStep(dt) {
       const pivot=A.cut(ready(),turn,3,(a.phase/TAU)%1,Math.sin(a.phase)>0?1:2,a.v);
       pose=A.blend(pose,pivot,turning*(1-clamp(a.v/1.4,0,1)));
     }
-    if(incoming&&eta<.38){
-      const u=clamp((.38-eta)/.76,0,.5);
-      const prep=A.control(A.activeReady(l.clock+i*.83,1,lat),u,.5,incoming.foot||'R',.13,0);
-      pose=A.blend(pose,prep,smooth(.38,0,eta)*.85);
+    if(incoming&&eta<.75){
+      const u=clamp((.75-eta)/.75,0,1)*.65;
+      const prep=A.turningReceive(l.clock+i*.83,u,turn,incoming.foot||'R');
+      pose=A.blend(pose,prep,smooth(.75,.25,eta));
     }
     if(g&&g.actor===i){
       const u=clamp((l.clock-g.start)/.65,0,1);
-      const p=g.kind==='kick'?A.kick(A.activeReady(l.clock+i*.83),u,.48,g.foot,.65,!g.air,false):A.control(A.activeReady(l.clock+i*.83),.5+u*.5,.5,g.foot,.13,0);
-      pose=A.blend(pose,p,Math.sin(Math.PI*u));
+      const p=g.kind==='kick'?A.kick(A.activeReady(l.clock+i*.83),u,.48,g.foot,.65,!g.air,false):A.turningReceive(l.clock+i*.83,.65+.35*u,turn,g.foot);
+      pose=A.blend(pose,p,g.kind==='receive'?1-smooth(.1,1,u):Math.sin(Math.PI*u));
     }
     a.p.root.position.set(a.x,0,a.z);a.p.root.rotation.y=a.yaw;
     A.applyPose(a.p,pose,Math.max(dt,1/120));
   }
   if(g&&g.kind==='kick'&&!l.flight&&l.clock-g.start>=.31){
     const a=actors[g.actor],b=actors[g.target];
-    l.flight={start:l.clock,duration:clamp(Math.hypot(b.tx-a.x,b.tz-a.z)/7,.45,2),sx:a.x+Math.sin(a.yaw)*.5,sz:a.z+Math.cos(a.yaw)*.5,ex:b.tx,ez:b.tz,target:g.target,air:g.air,foot:Math.random()<.5?'L':'R'};
+    const sx=ball.position.x,sz=ball.position.z;
+    const ex=b.x+Math.sin(b.yaw)*.48,ez=b.z+Math.cos(b.yaw)*.48;
+    l.flight={start:l.clock,duration:clamp(Math.hypot(ex-sx,ez-sz)/7,.45,2),sx,sz,ex,ez,target:g.target,air:false,foot:Math.random()<.5?'L':'R'};
+    l.owner=-1;
   }
   if(g&&l.clock-g.start>=.65)l.gesture=null;
   if(l.flight){
-    const f=l.flight,u=clamp((l.clock-f.start)/f.duration,0,1),b=actors[f.target];
-    ball.position.set(lerp(f.sx,b.x,u),RADIUS+(f.air?1.5*4*u*(1-u):0),lerp(f.sz,b.z,u));
-    if(u>=1){l.owner=f.target;l.flight=null;l.passes++;l.wait=random(.45,1.5);l.gesture={kind:'receive',start:l.clock,actor:l.owner,foot:f.foot,air:f.air};}
+    const f=l.flight,u=clamp((l.clock-f.start)/f.duration,0,1);
+    const px=ball.position.x,pz=ball.position.z;
+    const nx=lerp(f.sx,f.ex,u),nz=lerp(f.sz,f.ez,u);
+    const dx=nx-px,dz=nz-pz;
+    let hit=null;
+    // Contact balayé : ne pas traverser le volume approximatif des pieds.
+    for(let i=0;i<actors.length;i++){
+      const a=actors[i];
+      if(u<.18&&g&&g.actor===i)continue;
+      const len=dx*dx+dz*dz;
+      const t=len>0?clamp(((a.x-px)*dx+(a.z-pz)*dz)/len,0,1):0;
+      const cx=px+dx*t,cz=pz+dz*t;
+      if(Math.hypot(cx-a.x,cz-a.z)<.43&&(!hit||t<hit.t))hit={a,i,t,cx,cz};
+    }
+    if(hit){
+      const {a,i,cx,cz}=hit;
+      const rx=cx-a.x,rz=cz-a.z;
+      const front=rx*Math.sin(a.yaw)+rz*Math.cos(a.yaw);
+      ball.position.set(cx,RADIUS,cz);
+      l.flight=null;
+      if(front>.20){
+        l.owner=i;l.passes++;l.wait=random(.55,1.3);
+        l.gesture={kind:'receive',start:l.clock,actor:i,foot:f.foot,air:false};
+      }else{
+        const norm=Math.hypot(rx,rz)||1;
+        l.loose={vx:rx/norm*1.8,vz:rz/norm*1.8};l.gesture=null;
+      }
+    }else{
+      ball.position.set(nx,RADIUS,nz);
+      if(u>=1){l.flight=null;l.loose={vx:dx/Math.max(dt,.001)*.35,vz:dz/Math.max(dt,.001)*.35};}
+    }
+  }else if(l.owner<0){
+    const v=l.loose||{vx:0,vz:0};
+    ball.position.x+=v.vx*dt;ball.position.z+=v.vz*dt;
+    v.vx*=Math.exp(-dt*3);v.vz*=Math.exp(-dt*3);
+    l.loose=v;
+    for(let i=0;i<actors.length;i++){
+      const a=actors[i],rx=ball.position.x-a.x,rz=ball.position.z-a.z;
+      if(Math.hypot(rx,rz)<.65&&rx*Math.sin(a.yaw)+rz*Math.cos(a.yaw)>.18){
+        l.owner=i;l.wait=.6;l.loose=null;break;
+      }
+    }
   }else{
-    const a=actors[l.owner];ball.position.set(a.x+Math.sin(a.yaw)*.5,RADIUS,a.z+Math.cos(a.yaw)*.5);
-    l.wait-=dt;
+    // Ballon conservé à son point de contact : aucun déplacement instantané vers l'avant.
+    const a=actors[l.owner],rx=ball.position.x-a.x,rz=ball.position.z-a.z;
+    if(Math.hypot(rx,rz)>.8){l.owner=-1;l.loose={vx:0,vz:0};}
+    else l.wait-=dt;
   }
   ballShadow.position.set(ball.position.x,.02,ball.position.z);
   const focus=new THREE.Vector3(ball.position.x,.82,ball.position.z);

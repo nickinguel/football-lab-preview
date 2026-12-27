@@ -143,6 +143,61 @@ export function locomotion(ph, sp, fwd, lat, acc, bank, carry) {
   return o;
 }
 
+/** Phase Core : gauche à 0, droite à .5. Trajectoire de cheville pendant
+ * l'appui puis le retour libre. Les longueurs correspondent au rig actuel
+ * (0,44 m cuisse, 0,46 m tibia), pas à une nouvelle simulation de joueur.
+ */
+export function timedStride(p, phase, speed, stepLength, contactShare, forward = 1) {
+  const w = smooth(.25, 1.1, speed) * smooth(.30, .85, forward);
+  if (!w) return p;
+  const share = clamp(contactShare, .20, .72);
+  const travel = clamp(2 * stepLength * share, .09, 1.08);
+  const reach = travel * .5;
+  const lift = .085 + .20 * smooth(1.1, 7.5, speed);
+  const base = 0.92 + p.hipsY;
+  for (const k of ['L', 'R']) {
+    const t = (phase + (k === 'R' ? .5 : 0) + 1) % 1;
+    const swing = clamp((t - share) / (1 - share), 0, 1);
+    const z = t < share ? reach * (1 - 2 * t / share) : reach * (2 * smooth(0, 1, swing) - 1);
+    const ankleY = .07 + Math.sin(Math.PI * swing) ** 2 * lift;
+    const down = Math.max(.2, base - ankleY);
+    const d = clamp(Math.hypot(z, down), .10, .895);
+    const upper = Math.acos(clamp((.44 ** 2 + d*d - .46 ** 2) / (.88*d), -1, 1));
+    const knee = Math.PI - Math.acos(clamp((.44 ** 2 + .46 ** 2 - d*d) / (2*.44*.46), -1, 1));
+    const thigh = -Math.atan2(z, down) - upper;
+    const ankle = -thigh - knee + .28 * Math.sin(Math.PI * swing);
+    p['thigh'+k][0] += (thigh - p['thigh'+k][0])*w;
+    p['shin'+k][0] += (knee - p['shin'+k][0])*w;
+    p['foot'+k][0] += (ankle - p['foot'+k][0])*w;
+  }
+  return p;
+}
+
+/** Poids continu, culminant exactement à l'instant de contact du Core. */
+export function gestureWeight(u, c) {
+  return smooth(0, Math.max(.001, c * .55), u) *
+    (1 - smooth(c + (1-c)*.42, 1, u));
+}
+
+/** Accent d'une touche de conduite réellement enregistrée, sans déplacer le ballon. */
+export function carryTouch(p, elapsed, foot, lateral, forward) {
+  const w = smooth(-.12, 0, elapsed) * (1-smooth(0,.17,elapsed));
+  if (!w) return p;
+  const sign=side(foot), support=other(foot);
+  const target=clamp(forward,.10,.67);
+  p['thigh'+foot][0] += (-.30-.55*target-p['thigh'+foot][0])*w*.85;
+  p['shin'+foot][0] += (.24-p['shin'+foot][0])*w*.85;
+  p['thigh'+foot][2] += clamp(lateral*1.2,-.35,.35)*w;
+  p['foot'+foot][1] += sign*.26*w;
+  p['foot'+foot][0] += (-.05-p['foot'+foot][0])*w;
+  p['shin'+support][0] += .10*w;
+  p.hipsY -= .025*w;
+  p.bodyPos[0] -= sign*.045*w;
+  p['arm'+support][2] += side(support)*.22*w;
+  p.spine[0] += .05*w;
+  return p;
+}
+
 // ---------------------------------------------------------------- Transitions d'appuis (fiche n° 54, mouvements 6 à 10)
 
 /**
@@ -248,6 +303,7 @@ export function kick(p, u, c, k, power, inside, volley, supportAngle = 0, approa
     key(u, [[0, 0], [pre, -0.35 * sk * power], [c, 0], [post, 0.25 * sk], [1, 0]]), volley ? -0.35 * sk * smooth(0, c, u) : 0];
   p.head = [0.2, 0, 0];
   // Petit saut après la frappe forte (accompagnement).
+  p.bodyPos[0] -= sk*.07*gestureWeight(u,c);
   p.hipsY = (power > 0.8 && !inside ? 0.06 * Math.sin(Math.PI * clamp((u - c) / 0.25, 0, 1)) : 0) - 0.04;
   return p;
 }
@@ -269,22 +325,30 @@ export function header(p, u, c, jump) {
 }
 
 /** Contrôle et première touche (19) : pied, cuisse, poitrine ou tête selon la hauteur du ballon. */
-export function control(p, u, c, k, height, directionDelta = 0) {
+export function control(p, u, c, k, height, directionDelta = 0, surface = null) {
   const sk = side(k), orient = clamp(directionDelta, -1.1, 1.1);
-  if (height < 0.45) { // amorti du pied, intérieur, puis touche orientée
+  if (['Inside','Outside','Instep','Sole'].includes(surface) || (!surface && height < 0.45)) { // amorti du pied, intérieur, puis touche orientée
     p['thigh' + k] = [key(u, [[0, -0.1], [c - 0.1, -0.45], [c + 0.1, -0.15], [1, -0.1]]), 0.5 * sk, 0.15 * sk];
     p['shin' + k] = [key(u, [[0, 0.3], [c - 0.1, 0.45], [c, 0.3], [1, 0.3]]), 0, 0];
     p['foot' + k] = [0, 0.7 * sk * smooth(0, c, u) * (1 - smooth(c + 0.1, 1, u)) + orient * 0.3, 0];
     p['thigh' + k][1] += orient * 0.18;
+    if(surface==='Outside'){ p['foot'+k][1]*=-.65; p['thigh'+k][1]*=-.5; }
+    if(surface==='Sole') p['foot'+k][0]=-.35*Math.sin(Math.PI*u);
+    const load=smooth(0,c,u)*(1-smooth(c,1,u));
+    p.bodyPos[0]-=sk*.065*load;
+    p.hipsY-=.045*load;
+    p['thigh'+other(k)][0]-=.12*load;
+    p['shin'+other(k)][0]+=.24*load;
+    p['arm'+other(k)][2]+=side(other(k))*.35*load;
     p.spine[0] = 0.22; p.spine[1] += orient * 0.12; p.head[0] = 0.35;
-  } else if (height < 1.1) { // amorti de la cuisse
+  } else if (surface === 'Thigh' || (!surface && height < 1.1)) { // amorti de la cuisse
     p['thigh' + k] = [key(u, [[0, -0.1], [c - 0.12, -1.25], [c + 0.08, -0.9], [1, -0.1]]), 0, 0.05 * sk];
     p['shin' + k] = [key(u, [[0, 0.3], [c - 0.12, 1.4], [1, 0.3]]), 0, 0];
     p.spine[0] = 0.12; p.head[0] = 0.45;
     p['arm' + other(k)][2] = side(other(k)) * 0.5;
   } else { // amorti de la poitrine (ou de la tête si très haut)
     p.spine[0] = key(u, [[0, 0.1], [c - 0.1, -0.35], [c + 0.12, 0.05], [1, 0.1]]);
-    p.head[0] = height > 1.8 ? key(u, [[0, 0], [c - 0.1, -0.35], [c, 0.1], [1, 0]]) : 0.35;
+    p.head[0] = (surface==='Head'||height > 1.8) ? key(u, [[0, 0], [c - 0.1, -0.35], [c, 0.1], [1, 0]]) : 0.35;
     p.hipsY = -0.06;
     for (const kk of ['L', 'R']) { p['arm' + kk] = [-0.25, 0, side(kk) * 0.75]; p['fore' + kk] = [-0.6, 0, 0]; p['shin' + kk] = [0.45, 0, 0]; }
   }
@@ -481,3 +545,4 @@ export function waitingSteps(t, anticipation=0, lateral=0) {
   p.hipsY+=.018*Math.abs(Math.sin(phase))*activity;
   return p;
 }
+

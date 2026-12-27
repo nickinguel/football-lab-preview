@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { interpolateClamped, interpolateAngle } from './interpolation.js?v=1';
 import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=2';
+import {rotateBall} from './ball-visual.js';
 import { CATALOGUE, REFERENCE_DEPLACEMENTS } from './catalogue.js?v=14';
 import { parseReplay, GESTE, buildGestures, measure, distances, playerLabels, possession, sideOf } from './replay.js?v=14';
 
@@ -207,7 +208,7 @@ async function openMatch(entry) {
   $('loading').hidden = false;
   state.playing = false;
   const R = await loadMatch(entry);
-  state.R = R; state.G = buildGestures(R); state.M = measure(R); state.D = distances(R); state.names = playerLabels(R); state.poss = possession(R);
+  state.lastBallRotation = null; state.R = R; state.G = buildGestures(R); state.M = measure(R); state.D = distances(R); state.names = playerLabels(R); state.poss = possession(R);
   if (!renderer) initScene(R.meta.pitch);
   for (const p of state.players) scene.remove(p.j.root);
   state.players = R.meta.players.map((pl, i) => {
@@ -273,10 +274,16 @@ function updateBall(R, f, a) {
       x = px + Math.cos(fa) * 0.3; y = py + Math.sin(fa) * 0.3; z = 1.15;
     }
   }
-  setPos(ballMesh, x, y, 0.11 + Math.max(0, z));
+  setPos(ballMesh, x, y, Math.max(0.11, z));
   setPos(ballShadow, x, y, 0.025);
   ballShadow.material.opacity = 0.35 / (1 + z * 0.6);
-  ballMesh.rotation.x += 0.2; // rotation visuelle
+  // The replay does not export spin. Infer only ground roll from observed displacement.
+  const last=state.lastBallRotation, elapsed=last?state.t-last.t:0;
+  if(last && elapsed>0 && elapsed<3 && !R.held[f] && z<=.14 && last.z<=.14){
+    const vx=(x-last.x)/elapsed,vy=(y-last.y)/elapsed;
+    if(Math.hypot(vx,vy)<45)rotateBall(ballMesh,{x,y,z,vx,vy,vz:0},elapsed);
+  }
+  state.lastBallRotation={t:state.t,x,y,z};
   state.ballXY = [x, y, z];
 }
 
@@ -420,7 +427,13 @@ function updatePlayer(R, i, f, a, wall) {
   const gk = P.pl.gk;
   const ballD = Math.hypot(state.ballXY[0] - x, state.ballXY[1] - y);
   if (gk && sp < 2.5 && ballD < 40) pose = A.keeperStance(A.zero());
-  else pose = A.locomotion(P.ph, sp, fw, lt, acc, P.bank, carrier);
+  else {
+    pose = A.locomotion(P.ph, sp, fw, lt, acc, P.bank, carrier);
+    if(MO) {
+      const share=.62-.30*clamp((sp-1.2)/5,0,1);
+      A.timedStride(pose,motionPhase,sp,(MO.step[k]+(MO.step[k2]-MO.step[k])*a)||sp/(1.7+.32*sp),share,fw);
+    }
+  }
   // Transitions de mouvement calculées par Football-Core : les pieds, et pas seulement le bassin, participent au virage.
   if (MO && MO.extended) {
     const transition = MO.trans[near] & 0x0f, technique = MO.trans[near] >> 4;
@@ -451,7 +464,7 @@ function updatePlayer(R, i, f, a, wall) {
   // Gestes déclenchés par les événements, alignés sur l'instant du contact.
   const cg = currentMotionGesture(R, i, state.t) || currentGesture(i, state.t, !!MO?.extended);
   if (cg) {
-    const { g, u, c } = cg, w = Math.min(1, Math.min(u, 1 - u) * 8);
+    const { g, u, c } = cg, w = A.gestureWeight(u,c);
     let q = A.ready(A.zero());
     switch (g.type) {
       case 'pass': q = A.kick(q, u, c, g.foot, g.power ?? 0.55, g.inside ?? true, g.volley, g.supportAngle ?? 0, g.approachAngle ?? 0); shown = g.volley ? 23 : 20; break;
@@ -473,7 +486,7 @@ function updatePlayer(R, i, f, a, wall) {
       case 'feint': q = A.feint(A.locomotion(P.ph, sp, fw, lt, acc, 0, true), u, c, g.d); shown = 18; break;
     }
     // Pendant un geste, les jambes gardent la course si le joueur se déplace vite (passe en courant).
-    const keepLegs = sp > 3 && (g.type === 'header' || g.type === 'control');
+    const keepLegs = sp > 3 && g.type === 'header' && !g.jump;
     pose = A.blend(pose, q, w);
     if (keepLegs) { const l = A.locomotion(P.ph, sp, fw, lt, acc, P.bank, carrier); for (const kk of ['thighL', 'thighR', 'shinL', 'shinR']) pose[kk] = l[kk]; }
     if (!state.seen[i + ':' + g.t]) { state.seen[i + ':' + g.t] = 1; }
@@ -491,7 +504,9 @@ function updatePlayer(R, i, f, a, wall) {
     const ang = Math.atan2(state.ballXY[1] - y, state.ballXY[0] - x);
     pose.head[1] += clamp(lerpAngle(0, ang - fa, 1), -0.9, 0.9) * 0.7;
   }
-  A.applyPose(j, pose, wall);
+  A.applyPose(j, pose, wall, !!MO && !cg && MO.stance[near] !== 3 && !(R.flags[k] & 4));
+  const pivot=!!MO?.extended&&!cg&&(MO.trans[near]&15)===3&&(MO.trans[near]>>4)===3;
+  A.anchorSupport(j,pivot&&MO.stance[near]===1?'L':pivot&&MO.stance[near]===2?'R':null,.75);
   // Nom de l'action montré au-dessus du joueur quand elle commence (demande de Nick : voir chaque action documentée).
   const gkey = cg ? i + ':' + cg.g.t : null;
   if (shown && (gkey ? gkey !== P.lastKey : shown !== P.shown)) {

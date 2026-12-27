@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=26';
+import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=27';
 
 const canvas = document.getElementById('lab');
 const $ = (id) => document.getElementById(id);
@@ -317,12 +317,12 @@ function liveStep(dt) {
     }
     if(incoming&&eta<.75){
       const u=clamp((.75-eta)/.75,0,1)*.65;
-      const prep=A.turningReceive(l.clock+i*.83,u,turn,incoming.foot||'R');
+      const prep=incoming.air&&incoming.receiveHeight>.45?A.control(A.activeReady(l.clock+i*.83,1),u,.65,incoming.foot,incoming.receiveHeight,turn):A.turningReceive(l.clock+i*.83,u,turn,incoming.foot||'R');
       pose=A.blend(pose,prep,smooth(.75,.25,eta));
     }
     if(g&&g.actor===i){
       const u=clamp((l.clock-g.start)/(g.kind==='kick'&&g.air?.95:.65),0,1);
-      const p=g.kind==='kick'?A.kick(A.activeReady(l.clock+i*.83),u,.48,g.foot,g.air?.95:.65,!g.air,false):A.turningReceive(l.clock+i*.83,.65+.35*u,turn,g.foot);
+      const p=g.kind==='kick'?A.kick(A.activeReady(l.clock+i*.83),u,.48,g.foot,g.air?.95:.65,!g.air,false):g.height>.45?A.control(A.activeReady(l.clock+i*.83),.65+.35*u,.65,g.foot,g.height,turn):A.turningReceive(l.clock+i*.83,.65+.35*u,turn,g.foot);
       pose=A.blend(pose,p,g.kind==='receive'?1-smooth(.1,1,u):Math.sin(Math.PI*u));
     }
     a.p.root.position.set(a.x,0,a.z);a.p.root.rotation.y=a.yaw;
@@ -333,7 +333,7 @@ function liveStep(dt) {
     const a=actors[g.actor],b=actors[g.target];
     const sx=ball.position.x,sz=ball.position.z;
     const ex=b.x+Math.sin(b.yaw)*.48,ez=b.z+Math.cos(b.yaw)*.48;
-    l.flight={start:l.clock,duration:clamp(Math.hypot(ex-sx,ez-sz)/(g.air?10:7),.55,2),sx,sz,ex,ez,target:g.target,air:g.air,foot:Math.random()<.5?'L':'R'};
+    l.flight={start:l.clock,duration:clamp(Math.hypot(ex-sx,ez-sz)/(g.air?10:7),.55,2),sx,sz,ex,ez,target:g.target,air:g.air,receiveHeight:g.air?[.32,.85,1.35][Math.floor(Math.random()*3)]:RADIUS,foot:Math.random()<.5?'L':'R'};
     l.owner=-1;
   }
   if(g&&l.clock-g.start>=(g.kind==='kick'&&g.air?.95:.65))l.gesture=null;
@@ -342,7 +342,7 @@ function liveStep(dt) {
     const px=ball.position.x,pz=ball.position.z;
     const nx=lerp(f.sx,f.ex,u),nz=lerp(f.sz,f.ez,u);
     const dx=nx-px,dz=nz-pz;
-    const height=RADIUS+(f.air?4*u*(1-u)*Math.min(2.2,Math.hypot(f.ex-f.sx,f.ez-f.sz)*.22):0);
+    const height=RADIUS+(f.air?4*u*(1-u)*Math.min(2.2,Math.hypot(f.ex-f.sx,f.ez-f.sz)*.22)+u*(f.receiveHeight-RADIUS):0);
     let hit=null;
     // Contact balayé : ne pas traverser le volume approximatif des pieds.
     for(let i=0;i<actors.length;i++){
@@ -351,17 +351,17 @@ function liveStep(dt) {
       const len=dx*dx+dz*dz;
       const t=len>0?clamp(((a.x-px)*dx+(a.z-pz)*dz)/len,0,1):0;
       const cx=px+dx*t,cz=pz+dz*t;
-      if(height<.35&&Math.hypot(cx-a.x,cz-a.z)<.43&&(!hit||t<hit.t))hit={a,i,t,cx,cz};
+      if((height<.35||(f.air&&i===f.target&&u>.65&&height<1.5))&&Math.hypot(cx-a.x,cz-a.z)<.43&&(!hit||t<hit.t))hit={a,i,t,cx,cz};
     }
     if(hit){
       const {a,i,cx,cz}=hit;
       const rx=cx-a.x,rz=cz-a.z;
       const front=rx*Math.sin(a.yaw)+rz*Math.cos(a.yaw);
-      ball.position.set(cx,RADIUS,cz);
+      ball.position.set(cx,height,cz);
       l.flight=null;
       if(front>.20){
         l.owner=i;l.passes++;l.wait=random(.55,1.3);
-        l.gesture={kind:'receive',start:l.clock,actor:i,foot:f.foot,air:false};
+        l.gesture={kind:'receive',start:l.clock,actor:i,foot:f.foot,air:false,height};
       }else{
         const norm=Math.hypot(rx,rz)||1;
         l.loose={vx:rx/norm*1.8,vz:rz/norm*1.8};l.gesture=null;
@@ -371,13 +371,14 @@ function liveStep(dt) {
       if(u>=1){l.flight=null;l.loose={vx:dx/Math.max(dt,.001)*.35,vz:dz/Math.max(dt,.001)*.35};}
     }
   }else if(l.owner<0){
+    ball.position.y=Math.max(RADIUS,ball.position.y-2.5*dt);
     const v=l.loose||{vx:0,vz:0};
     ball.position.x+=v.vx*dt;ball.position.z+=v.vz*dt;
     v.vx*=Math.exp(-dt*3);v.vz*=Math.exp(-dt*3);
     l.loose=v;
     for(let i=0;i<actors.length;i++){
       const a=actors[i],rx=ball.position.x-a.x,rz=ball.position.z-a.z;
-      if(Math.hypot(rx,rz)<.65&&rx*Math.sin(a.yaw)+rz*Math.cos(a.yaw)>.18){
+      if(ball.position.y<RADIUS+.12&&Math.hypot(rx,rz)<.65&&rx*Math.sin(a.yaw)+rz*Math.cos(a.yaw)>.18){
         l.owner=i;l.wait=.6;l.loose=null;break;
       }
     }
@@ -385,7 +386,7 @@ function liveStep(dt) {
     // Ballon conservé à son point de contact : aucun déplacement instantané vers l'avant.
     const a=actors[l.owner],rx=ball.position.x-a.x,rz=ball.position.z-a.z;
     if(Math.hypot(rx,rz)>.8){l.owner=-1;l.loose={vx:0,vz:0};}
-    else l.wait-=dt;
+    else {ball.position.y=Math.max(RADIUS,ball.position.y-2.5*dt);if(ball.position.y<=RADIUS+.001)l.wait-=dt;}
   }
   ballShadow.position.set(ball.position.x,.02,ball.position.z);
   const focus=new THREE.Vector3(ball.position.x,.82,ball.position.z);

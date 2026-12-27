@@ -73,6 +73,7 @@ body:not(.clean) #toggle-controls{bottom:auto;top:max(65px,env(safe-area-inset-t
   <details class="more" id="options">
     <summary>Actions, variété et caméra</summary>
     <div>
+      <label>Modèle <select id="human"><option value="">Classique</option><option value="lean">Athlétique · 1,75 m</option><option value="standard">Intermédiaire · 1,83 m</option><option value="power">Puissant · 1,92 m</option></select></label>
       <label>Style de passe <select id="variation"><option value="auto">Échanges libres aléatoires</option><option value="0">Directe</option><option value="1">Diagonale</option><option value="2">Réception en déplacement</option></select></label>
       <label>Caméra <select id="camera-mode"><option value="close">Proche</option><option value="wide">Élargie</option></select></label>
     </div>
@@ -83,7 +84,7 @@ body:not(.clean) #toggle-controls{bottom:auto;top:max(65px,env(safe-area-inset-t
     </div>
   </details>
 </section>
-<script type="module" src="js/lab.js?v=31"></script>
+<script type="module" src="js/lab.js?v=32"></script>
 <script>
 document.getElementById('toggle-controls').onclick=function(){
  const hidden=document.body.classList.toggle('clean');

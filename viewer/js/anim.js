@@ -23,6 +23,11 @@ export function applyPose(j, p, wall, grounded = false) {
     r.hipsY += (p.hipsY - r.hipsY) * alpha;
   }
   const r = j.renderPose;
+  if (j.retarget) {
+    j.retarget(r);
+    if (grounded) alignBootsToGround(j);
+    return;
+  }
   for (const key of keys) j[key].rotation.set(r[key][0], r[key][1], r[key][2], 'YXZ');
   j.hips.position.y = 0.98 + r.hipsY;
   j.hips.rotation.set(r.hips[0], r.hips[1], r.hips[2], 'YXZ');
@@ -34,6 +39,7 @@ export function applyPose(j, p, wall, grounded = false) {
 /** Hauteur réelle des sommets des chaussures, après application de la pose. */
 export function lowestBootY(j) {
   j.root.updateMatrixWorld(true);
+  if (j.floorY) return j.floorY();
   let min=Infinity;
   for(const foot of [j.footL,j.footR]) for(const mesh of foot.children){
     const p=mesh.geometry?.attributes.position;
@@ -60,10 +66,13 @@ export function anchorSupport(j, foot, weight=1) {
   j.root.updateMatrixWorld(true);
   const joint=j['foot'+foot];
   const e=joint.matrixWorld.elements;
-  if(j.supportAnchor?.foot!==foot)j.supportAnchor={foot,x:e[12],z:e[14]};
-  const a=j.supportAnchor,dx=a.x-e[12],dz=a.z-e[14];
+  const contact=j.contact?.('support'+foot);
+  const x=contact?.x ?? e[12],z=contact?.z ?? e[14];
+  if(j.supportAnchor?.foot!==foot)j.supportAnchor={foot,x,z};
+  const a=j.supportAnchor,dx=a.x-x,dz=a.z-z;
   const scale=j.root.scale.x||1,yaw=j.root.rotation.y;
-  const gain=Math.min(1,.22/(Math.hypot(dx,dz)||1))*Math.max(0,Math.min(1,weight))/scale;
+  const radius=contact ? 2*Math.hypot(x-j.root.position.x,z-j.root.position.z) : 0;
+  const gain=Math.min(1,Math.max(.22,radius)/(Math.hypot(dx,dz)||1))*Math.max(0,Math.min(1,weight))/scale;
   j.body.position.x+=(dx*Math.cos(yaw)-dz*Math.sin(yaw))*gain;
   j.body.position.z+=(dx*Math.sin(yaw)+dz*Math.cos(yaw))*gain;
   alignBootsToGround(j);

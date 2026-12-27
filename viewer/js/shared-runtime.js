@@ -10,4 +10,4 @@
  * scripted demonstrations are not yet a live Football-Core simulation.
  */
 export { LOOKS, buildPlayer } from './character.js?v=15';
-export * as A from './anim.js?v=30';
+export * as A from './anim.js?v=32';

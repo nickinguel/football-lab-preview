@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=31';
+import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=32';
 
 const canvas = document.getElementById('lab');
 const $ = (id) => document.getElementById(id);
@@ -68,8 +68,18 @@ const KITS = [
   { shirt: 0x4fb3e8, shorts: 0x10223a, socks: 0x4fb3e8, ink: '#10223a' },
   { shirt: 0xe8452c, shorts: 0x141414, socks: 0xe8452c, ink: '#ffffff' },
 ];
-const playerA = buildPlayer(LOOKS[1], 1, KITS[0], 7, 1.82);
-const playerB = buildPlayer(LOOKS[2], 2, KITS[1], 10, 1.84);
+const selector = $('human');
+selector.value = new URLSearchParams(location.search).get('human') || '';
+selector.onchange = () => {
+  const url = new URL(location.href);
+  if (selector.value) url.searchParams.set('human', selector.value);
+  else url.searchParams.delete('human');
+  location.assign(url);
+};
+const profile = selector.value;
+const human = profile ? await import('./human.js') : null;
+const playerA = human ? await human.loadHuman(profile, KITS[0]) : buildPlayer(LOOKS[1], 1, KITS[0], 7, 1.82);
+const playerB = human ? await human.loadHuman('standard', KITS[1]) : buildPlayer(LOOKS[2], 2, KITS[1], 10, 1.84);
 scene.add(playerA.root, playerB.root);
 const players = [playerA, playerB];
 const counts = [1, 1];

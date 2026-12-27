@@ -33,7 +33,7 @@ export function bodyPose(p, ball, time) {
 	if (m.direction==='Backward') {fw=-1;lat=0;}
 	if (m.direction==='Sideways') {fw=0;lat=lat>=0?1:-1;}
 	const carrier=ball.carrier===p.id;
-	let pose=A.locomotion(2*Math.PI*m.phase+Math.PI/2,speed,fw,lat,m.acceleration,-clamp(m.lean,-.45,.45),carrier);
+	let pose=A.locomotion(2*Math.PI*m.phase+Math.PI/2,speed,fw,lat,0,0,carrier);
 	const share=m.contactTime>0&&m.cadence>0?m.contactTime*m.cadence/2:mix(.62,.32,clamp((speed-1.2)/5,0,1));
 	pose=A.timedStride(pose,m.phase,speed,m.stepLength||speed/(1.7+.32*speed),share,fw);
 	if(speed<.25 && m.transition==='None'){
@@ -77,8 +77,18 @@ export function bodyPose(p, ball, time) {
 			pose=A.blend(pose,q,A.gestureWeight(u,c));
 		}
 	}
-	pose.spine[1]+=clamp(angle(0,m.torsoYaw-fa,1),-1.3,1.3);
+	pose.spine[1]=clamp(pose.spine[1]+angle(0,m.torsoYaw-fa,1),-.55,.55);
 	pose.head[1]+=clamp(angle(0,m.headYaw-m.torsoYaw,1),-1.3,1.3);
-	pose.spine[0]+=.6*clamp(m.pitch,-.4,.4);
+	// The Core pitch already describes acceleration: do not add it twice.
+	// Ordinary locomotion uses a small torso lean, not a rigid whole-body tilt.
+	const ordinary=!g||g.kind==='None'||g.stage==='None';
+	if(ordinary){
+		const moving=clamp(speed/2,0,1);
+		pose.body[2]=0;
+		pose.spine[2]=clamp(pose.spine[2]-clamp(m.lean,-.18,.18)*moving,-.20,.20);
+		pose.spine[0]=clamp(pose.spine[0]+clamp(m.pitch,-.10,.16)*moving,-.07,.32);
+		pose.head[0]=clamp(-pose.spine[0]*.65,-.22,.12);
+	}
+
 	return pose;
 }

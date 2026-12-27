@@ -31,7 +31,7 @@ const ballMesh=new THREE.Mesh(new THREE.SphereGeometry(.11,18,14),new THREE.Mesh
 const shadow=new THREE.Mesh(new THREE.CircleGeometry(.17,18).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.3,depthWrite:false}));
 scene.add(ballMesh,shadow);
 const kits={Home:{shirt:0x4fb3e8,shorts:0x10223a,socks:0x4fb3e8,ink:'#10223a'},Away:{shirt:0xe8452c,shorts:0x141414,socks:0xe8452c,ink:'#ffffff'}};
-let session=null,chosen=2,chosenOpposed=false,generation=0,queue=[],time=0,playing=false,busy=null,ended=null,hasStarted=false,last=performance.now(),lastOverlay=-1,lastCarryContact=null,lastRenderTime=null;
+let session=null,chosen=2,chosenOpposed=false,chosenBallPhysics=false,generation=0,queue=[],time=0,playing=false,busy=null,ended=null,hasStarted=false,last=performance.now(),lastOverlay=-1,lastCarryContact=null,lastRenderTime=null;
 const api=name=>new URL('../'+name,document.baseURI);
 async function call(name,method='GET',data){
 	const r=await fetch(api(name),{method,credentials:'same-origin',cache:'no-store',...(data?{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
@@ -53,21 +53,21 @@ async function close(){
 	generation++;const old=session;session=null;queue=[];playing=false;busy=null;ended=null;hasStarted=false;
 	if(old)try{await call('sessions/'+old,'DELETE');}catch{}
 }
-async function start(n,opposed=false){
+async function start(n,opposed=false,ballPhysics=false){
 	const gen=generation+1;
 	setPending(true);
 	await close();
 	if(gen!==generation)return;
-	chosen=n;chosenOpposed=opposed;$('menu').hidden=true;$('exercise').hidden=false;$('scene-name').textContent=opposed?'3 contre 3':n===2?'Échanges à deux':'Échanges à trois';
+	chosen=n;chosenOpposed=opposed;chosenBallPhysics=ballPhysics;$('menu').hidden=true;$('exercise').hidden=false;$('scene-name').textContent=opposed?'3 contre 3':ballPhysics?'Physique du ballon':n===2?'Échanges à deux':n===3?'Échanges à trois':'Échanges à quatre';
 	$('status').textContent='Création de la scène par Football-Core…';$('pause').textContent='Pause';$('pause').disabled=true;
 	clearActors();resize();lastCarryContact=null;lastRenderTime=null;ballMesh.quaternion.identity();
 	try{
 		const seed=crypto.getRandomValues(new Uint32Array(1))[0];
-		const data=await call('sessions','POST',{players:n,seed,opposed});
+		const data=await call('sessions','POST',{players:n,seed,opposed,ballPhysics});
 		if(gen!==generation){await call('sessions/'+data.id,'DELETE');return;}
 		session=data.id;queue=[data.frame];time=data.frame.time;playing=true;lastOverlay=-1;
 		target.set(data.frame.ball.x,0,-data.frame.ball.y);$('pause').disabled=false;
-		$('source').textContent='Core · connecté';$('status').textContent=opposed?'Six joueurs actifs · conduite physique expérimentale.':n+' partenaires sans adversaire · conservation variable et conduites calculées par le Core.';
+		$('source').textContent='Core · connecté';$('status').textContent=opposed?'Six joueurs actifs · conduite physique expérimentale.':ballPhysics?'Ballon libre · gravité, rebonds et frottement du Core.':n+' partenaires · 5 m minimum · conservation et passes calculées par le Core.';
 	}catch(e){if(gen===generation){$('status').textContent='Impossible de créer la scène : '+e.message;$('source').textContent='Core · erreur';}}
 	finally{if(gen===generation)setPending(false);}
 }
@@ -110,6 +110,9 @@ function render(now){
 	for(const key of ['vx','vy','vz','spinX','spinY','spinZ'])ball[key]=mix(f.ball[key]??0,g.ball[key]??0,a);
 	ball.carryContact=upcoming&&upcoming.time-time<=.12?upcoming:lastCarryContact;
 	ballMesh.position.set(ball.x,ball.z,-ball.y);shadow.position.set(ball.x,.02,-ball.y);
+	const height=Math.max(0,ball.z-.11);
+	shadow.scale.setScalar(1+Math.min(1.5,height*.25));
+	shadow.material.opacity=.45/(1+height*.4);
 	rotateBall(ballMesh,ball,lastRenderTime===null?0:time-lastRenderTime);lastRenderTime=time;
 	const visible=new Set();
 	for(const p0 of f.players){
@@ -125,19 +128,21 @@ function render(now){
 		A.anchorSupport(j,pivot&&p.motion.stance==='Left'?'L':pivot&&p.motion.stance==='Right'?'R':null,.75);
 	}
 	for(const [id,j] of actors)if(!visible.has(id))j.root.visible=false;
-	const active=f.players.filter(p=>Math.hypot(p.x-ball.x,p.y-ball.y)<18);
+	const active=(chosenOpposed||chosenBallPhysics)?f.players.filter(p=>Math.hypot(p.x-ball.x,p.y-ball.y)<18):f.players;
 	const extent=Math.max(0,...active.map(p=>Math.hypot(p.x-ball.x,p.y-ball.y)));
 	target.lerp(new THREE.Vector3(ball.x,.7,-ball.y),1-Math.exp(-dt*7));
 	const distance=Math.max(zoom,extent*1.25);
 	cameraOffset.set(0,distance*.68,distance*.87);camera.position.copy(target).add(cameraOffset);camera.lookAt(target);
 	renderer.render(scene,camera);
-	if(now-lastOverlay>180||lastOverlay<0){lastOverlay=now;$('clock').textContent=time.toFixed(1)+' s';$('ball-info').textContent='Ballon : '+ball.z.toFixed(2)+' m · '+(ball.carrier>=0?'J'+(ball.carrier+1):'libre')+(f.practice?.carrier>=0?' · conservation '+Math.max(0,f.practice.releaseAt-time).toFixed(1)+' s':'');
+	if(now-lastOverlay>180||lastOverlay<0){lastOverlay=now;$('clock').textContent=time.toFixed(1)+' s';const speed=Math.hypot(ball.vx,ball.vy);
+		const state=ball.z>.14?(ball.vz>.12?'monte':ball.vz<-.12?'descend':'en vol'):ball.vz>.2?'rebond':speed>.15?'roule':'arrêté';
+		$('ball-info').textContent='Ballon : '+ball.z.toFixed(2)+' m · '+state+' · '+speed.toFixed(1)+' m/s · '+(ball.carrier>=0?'J'+(ball.carrier+1):'libre')+(f.practice?.carrier>=0?' · conservation '+Math.max(0,f.practice.releaseAt-time).toFixed(1)+' s':'');
 		$('players').replaceChildren(...f.players.map(p=>{const el=document.createElement('div');el.dataset.team=p.team;el.textContent='J'+(p.id+1)+' · '+p.motion.gait+' · '+(p.motion.gesture.kind==='None'?p.action:p.motion.gesture.kind);return el;}));}
 }
 requestAnimationFrame(render);
-document.querySelectorAll('[data-players]').forEach(b=>b.onclick=()=>start(Number(b.dataset.players),b.dataset.opposed==="true"));
+document.querySelectorAll('[data-players]').forEach(b=>b.onclick=()=>start(Number(b.dataset.players),b.dataset.opposed==="true",b.dataset.ballPhysics==="true"));
 $('back').onclick=async()=>{await close();clearActors();$('menu').hidden=false;$('exercise').hidden=true;setPending(false);$('status').textContent='Choisir une scène.';};
-$('restart').onclick=()=>start(chosen,chosenOpposed);
+$('restart').onclick=()=>start(chosen,chosenOpposed,chosenBallPhysics);
 $('pause').onclick=()=>{playing=!playing;$('pause').textContent=playing?'Pause':'Reprendre';};
 $('zoom-in').onclick=()=>zoom=clamp(zoom-3,8,42);
 $('zoom-out').onclick=()=>zoom=clamp(zoom+3,8,42);

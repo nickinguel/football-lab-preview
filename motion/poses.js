@@ -216,14 +216,20 @@ export function cut(p, angle, technique, phase, stance, speed) {
   const grounded = stance === 0 || stance === 3 ? 0.55 : 1;
   const load = amount * grounded;
 
-  // Le bassin et le buste amorcent le virage ; les bras compensent la rotation.
-  p.hips[1] += sign * 0.12 * amount;
-  p.spine[1] += sign * 0.18 * amount;
-  p.spine[2] -= sign * 0.12 * amount;
-  p.body[2] -= sign * 0.10 * amount;
-  p.hipsY -= 0.045 * amount;
-  p.armL[2] -= sign * 0.16 * amount;
-  p.armR[2] += sign * 0.16 * amount;
+  // Reference footage: load the planted leg, lower pelvis, then push out.
+  // Phase is supplied by Core; no independent animation clock.
+  const contact = planted === 'L' ? phase : (phase + .5) % 1;
+  const loadPulse = 1 - smooth(.12,.55,contact);
+  const push = smooth(.12,.38,contact)*(1-smooth(.38,.65,contact));
+  p.hips[1] += sign * .10 * amount * loadPulse;
+  p.spine[1] += sign * .12 * amount * loadPulse;
+  p.spine[2] -= sign * .07 * amount * loadPulse;
+  p.hipsY -= (.045 + .065*loadPulse) * amount;
+  p.bodyPos[0] += side(planted)*.045*loadPulse*amount;
+  p.armL[2] += .18*amount*loadPulse;
+  p.armR[2] -= .18*amount*loadPulse;
+  p['arm'+planted][0] += .18*push*amount;
+  p['arm'+free][0] -= .18*push*amount;
 
   if (technique === 3) { // Pivot : appui fléchi, pied qui tourne, jambe libre qui passe autour.
     p.thighL[0] -= 0.12 * amount; p.thighR[0] -= 0.12 * amount;
@@ -256,7 +262,9 @@ export function cut(p, angle, technique, phase, stance, speed) {
     p['arm' + planted][2] -= sign * 0.24 * amount;
     p['arm' + free][2] += sign * 0.20 * amount;
   }
-  p.spine[0] += clamp(speed * 0.012, 0, 0.12) * amount;
+  p['shin'+planted][0] = clamp(p['shin'+planted][0] - .25*push*amount, .18, 1.45);
+  p.spine[0] += (.10*loadPulse+.04*push)*amount;
+  p.head[0] = -.65*p.spine[0];
   return p;
 }
 

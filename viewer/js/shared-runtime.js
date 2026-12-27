@@ -11,3 +11,5 @@
  */
 export { LOOKS, buildPlayer } from './character.js?v=15';
 export * as A from './anim.js?v=32';
+
+export { loadHuman, loadPlayerHuman, disposeHuman, humanAppearance } from './human.js';

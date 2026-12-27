@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=32';
+import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=33';
+import { loadHuman, humanAppearance } from './shared-runtime.js?v=33';
 
 const canvas = document.getElementById('lab');
 const $ = (id) => document.getElementById(id);
@@ -69,17 +70,18 @@ const KITS = [
   { shirt: 0xe8452c, shorts: 0x141414, socks: 0xe8452c, ink: '#ffffff' },
 ];
 const selector = $('human');
-selector.value = new URLSearchParams(location.search).get('human') || '';
+const requestedProfile=new URLSearchParams(location.search).get('human');
+selector.value = requestedProfile==='classic'?'':(['lean','standard','power'].includes(requestedProfile)?requestedProfile:'standard');
 selector.onchange = () => {
   const url = new URL(location.href);
   if (selector.value) url.searchParams.set('human', selector.value);
-  else url.searchParams.delete('human');
+  else url.searchParams.set('human','classic');
   location.assign(url);
 };
 const profile = selector.value;
-const human = profile ? await import('./human.js') : null;
-const playerA = human ? await human.loadHuman(profile, KITS[0]) : buildPlayer(LOOKS[1], 1, KITS[0], 7, 1.82);
-const playerB = human ? await human.loadHuman('standard', KITS[1]) : buildPlayer(LOOKS[2], 2, KITS[1], 10, 1.84);
+const human = !!profile;
+const playerA = human ? await loadHuman(profile, KITS[0],humanAppearance(0)) : buildPlayer(LOOKS[1], 1, KITS[0], 7, 1.82);
+const playerB = human ? await loadHuman(profile==='standard'?'lean':'standard', KITS[1],humanAppearance(3)) : buildPlayer(LOOKS[2], 2, KITS[1], 10, 1.84);
 scene.add(playerA.root, playerB.root);
 const players = [playerA, playerB];
 const counts = [1, 1];
@@ -541,6 +543,7 @@ $('full').onclick = async () => {
 
 window.__footballLabDiagnostics = () => ({
   field: { length: FIELD_LENGTH, width: FIELD_WIDTH },
+  profiles: [playerA.profile??'classic',playerB.profile??'classic'],
   teams: [...counts],
   variation: variant(),
   live: live ? {passes:live.passes,owner:live.owner,participants:live.actors.length}:null,

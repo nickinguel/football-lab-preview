@@ -25,8 +25,19 @@ export function carryContactFromFrame(frame) {
 		![c.point?.x,c.point?.y,c.point?.z].every(Number.isFinite))return null;
 	const partial=c.surface==='Inside'||c.surface==='Outside';
 	if(partial&&(!Number.isFinite(c.turnAngle)||Math.abs(c.turnAngle)>Math.PI||Math.abs(c.turnAngle)<Math.PI/9))return null;
-	return {time:c.time,player:c.player,x:c.point.x,y:c.point.y,foot:c.foot==='Left'?'L':'R',surface:c.surface,
+	return {time:c.time,player:c.player,x:c.point.x,y:c.point.y,z:c.point.z,foot:c.foot==='Left'?'L':'R',surface:c.surface,
 		turnAngle:Number.isFinite(c.turnAngle)?c.turnAngle:0};
+}
+// A buffered, actual Core contact, never a contact invented by the viewer.
+export function carryVisualContact(p, ball, time) {
+	const g=p.motion.gesture,e=ball.carryContact;
+	if(ball.carrier!==p.id||!e||e.player!==p.id||(g&&g.kind!=='None'&&g.stage!=='None')||
+		Math.hypot(e.x-p.x,e.y-p.y)>=1.15)return null;
+	const elapsed=time-e.time;
+	if(elapsed<-.12||elapsed>.17)return null;
+	const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
+	// Fit the real contact point only near impact; avoid dragging a foot after the ball has left.
+	return {...e,elapsed,fitWeight:smooth((elapsed+.12)/.12)*(1-smooth(elapsed/.085))};
 }
 export function bodyPose(p, ball, time) {
 	const m = p.motion, g = m.gesture;
@@ -45,8 +56,9 @@ export function bodyPose(p, ball, time) {
 	if(m.transition==='Cut') pose=A.cut(pose,m.turnAngle,['None','SideStep','Crossover','Pivot'].indexOf(m.technique),m.phase,['Both','Left','Right','None'].indexOf(m.stance),speed);
 	else if(m.transition==='Braking') pose=A.braking(pose,m.brakeStepsLeft,m.intenseBraking,m.phase);
 	if(carrier&&p.action==='Shield') pose=A.shield(pose,lat>=0?'L':'R');
-	if(carrier && ball.carryContact && ball.carryContact.player===p.id && (!g||g.kind==='None'||g.stage==='None')){
-		const e=ball.carryContact,dx=e.x-p.x,dy=e.y-p.y;
+	const e=carryVisualContact(p,ball,time);
+	if(e){
+		const dx=e.x-p.x,dy=e.y-p.y;
 		const lateral=-Math.sin(fa)*dx+Math.cos(fa)*dy,forward=Math.cos(fa)*dx+Math.sin(fa)*dy;
 		if(Math.hypot(dx,dy)<1.15)pose=A.carryTouch(pose,time-e.time,e.foot,lateral,forward,e.surface,e.turnAngle);
 	}

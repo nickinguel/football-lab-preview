@@ -8,7 +8,7 @@
 //  - écart (abduction) : rotation.z positive pour le côté gauche (L), négative pour le droit (R).
 // Les numéros entre parenthèses renvoient aux 39 mouvements de la fiche n° 54.
 
-const J = ['hips', 'spine', 'neck', 'head', 'armL', 'armR', 'foreL', 'foreR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'];
+const J = ['hips', 'spine', 'neck', 'head', 'armL', 'armR', 'foreL', 'foreR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR', 'thorax', 'shoulderL', 'shoulderR', 'toeL', 'toeR'];
 export function zero() {
   const p = { hipsY: 0, body: [0, 0, 0], bodyPos: [0, 0, 0] };
   for (const k of J) p[k] = [0, 0, 0];
@@ -19,7 +19,7 @@ export function blend(a, b, w) {
   if (w >= 1) return b;
   const o = { hipsY: a.hipsY + (b.hipsY - a.hipsY) * w };
   for (const k of [...J, 'body', 'bodyPos']) {
-    const x = a[k], y = b[k];
+    const x = a[k] ?? [0,0,0], y = b[k] ?? [0,0,0];
     o[k] = [x[0] + (y[0] - x[0]) * w, x[1] + (y[1] - x[1]) * w, x[2] + (y[2] - x[2]) * w];
   }
   return o;
@@ -231,8 +231,10 @@ function sideCarry(p,w,foot,lateral,forward,surface,turnAngle) {
   p.hipsY+=(-.055-.065*amount-p.hipsY)*w;
   set('bodyPos',0,-sign*(.035+.04*amount));
   set('hips',1,.12*turn);
-  set('spine',1,.14*turn);
-  set('spine',0,.14+.06*amount);
+  set('spine',1,.09*turn);
+  set('thorax',1,.05*turn);
+  set('spine',0,.10+.04*amount);
+  set('thorax',0,.04+.02*amount);
   set('spine',2,-.06*turn);
   set('head',0,-.11);
   // Approche de la face voulue du ballon : surface interne = cheville à l'extérieur,
@@ -260,7 +262,10 @@ function sideCarry(p,w,foot,lateral,forward,surface,turnAngle) {
   set('shin'+support,0,supportKnee);
   set('foot'+support,0,-supportThigh-supportKnee);
   set('foot'+support,1,.14*turn);
-  set('arm'+support,2,side(support)*(.30+.20*amount));
+  set('toe'+support,0,-.10*amount);
+  set('shoulder'+support,2,side(support)*.07*amount);
+  set('shoulder'+foot,2,sign*.04*amount);
+  set('arm'+support,2,side(support)*(.30+.13*amount));
   set('arm'+foot,2,sign*(.23+.13*amount));
   set('arm'+support,0,-.18-.12*amount);
   set('arm'+foot,0,.12+.08*amount);
@@ -288,7 +293,10 @@ function soleCarry(p,w,foot,lateral,forward) {
   p['thigh'+support][0]-=.10*w;
   p['arm'+support][2]+=side(support)*.26*w;
   p['arm'+foot][2]+=sign*.12*w;
-  p.spine[0]+=.08*w;
+  p.spine[0]+=.05*w;
+  p.thorax[0]+=.03*w;
+  p['shoulder'+support][2]+=side(support)*.05*w;
+  p['toe'+support][0]-=.09*w;
   p.head[0]-=.05*w;
   return p;
 }
@@ -317,7 +325,10 @@ export function cut(p, angle, technique, phase, stance, speed) {
   const loadPulse = 1 - smooth(.12,.55,contact);
   const push = smooth(.12,.38,contact)*(1-smooth(.38,.65,contact));
   p.hips[1] += sign * .10 * amount * loadPulse;
-  p.spine[1] += sign * .12 * amount * loadPulse;
+  p.spine[1] += sign * .08 * amount * loadPulse;
+  p.thorax[1] += sign * .04 * amount * loadPulse;
+  p['shoulder'+planted][2] += side(planted)*.05*amount*loadPulse;
+  p['toe'+planted][0] -= .18*amount*push;
   p.spine[2] -= sign * .07 * amount * loadPulse;
   p.hipsY -= (.045 + .065*loadPulse) * amount;
   p.bodyPos[0] += side(planted)*.045*loadPulse*amount;

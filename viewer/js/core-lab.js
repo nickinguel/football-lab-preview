@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LOOKS, buildPlayer, A } from './shared-runtime.js';
-import { interpolate, bodyPose, mix, clamp, carryContactFromFrame } from './core-motion.js';
+import { loadPlayerHuman, disposeHuman, A } from './shared-runtime.js';
+import { interpolate, bodyPose, mix, clamp, carryContactFromFrame, carryVisualContact } from './core-motion.js';
 import { ballTexture, rotateBall } from './ball-visual.js';
 
 const $ = id => document.getElementById(id);
@@ -38,14 +38,19 @@ async function call(name,method='GET',data){
 	if(!r.ok)throw Error('HTTP '+r.status+(r.status===429?' · deux sessions maximum':''));
 	return r.status===204?null:r.json();
 }
-function ensure(p){
-	if(!actors.has(p.id)){
-		const j=buildPlayer(LOOKS[p.id%LOOKS.length],p.team==='Home'?1:2,kits[p.team],p.id+1,1.8);
-		scene.add(j.root);actors.set(p.id,j);
+async function prepareActors(players,gen){
+	const results=await Promise.allSettled(players.map(async p=>[p.id,await loadPlayerHuman(p.id,kits[p.team],p.id+1)]));
+	const ready=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+	const failed=results.find(r=>r.status==='rejected');
+	if(gen!==generation||failed){
+		for(const [,j] of ready)disposeHuman(j);
+		if(failed&&gen===generation)throw failed.reason;
+		return false;
 	}
-	return actors.get(p.id);
+	for(const [id,j] of ready){scene.add(j.root);actors.set(id,j);}
+	return true;
 }
-function clearActors(){for(const [,j] of actors){scene.remove(j.root);j.root.traverse(o=>{if(o.material?.map&&o.material.map.isCanvasTexture){o.material.map.dispose();o.material.dispose();}});}actors.clear();}
+function clearActors(){for(const [,j] of actors){scene.remove(j.root);disposeHuman(j);}actors.clear();}
 function resize(){const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
 new ResizeObserver(resize).observe(canvas);
 function setPending(pending){$('restart').disabled=pending;document.querySelectorAll('[data-players]').forEach(b=>b.disabled=pending);}
@@ -65,10 +70,13 @@ async function start(n,opposed=false,ballPhysics=false){
 		const seed=crypto.getRandomValues(new Uint32Array(1))[0];
 		const data=await call('sessions','POST',{players:n,seed,opposed,ballPhysics});
 		if(gen!==generation){await call('sessions/'+data.id,'DELETE');return;}
-		session=data.id;queue=[data.frame];time=data.frame.time;playing=true;lastOverlay=-1;
+		session=data.id;
+		$('status').textContent='Chargement des personnages articulés…';
+		if(!await prepareActors(data.frame.players,gen))return;
+		queue=[data.frame];time=data.frame.time;playing=true;lastOverlay=-1;
 		target.set(data.frame.ball.x,0,-data.frame.ball.y);$('pause').disabled=false;
 		$('source').textContent='Core · connecté';$('status').textContent=opposed?'Six joueurs actifs · conduite physique expérimentale.':ballPhysics?'Ballon libre · gravité, rebonds et frottement du Core.':n+' partenaires · 5 m minimum · conservation et passes calculées par le Core.';
-	}catch(e){if(gen===generation){$('status').textContent='Impossible de créer la scène : '+e.message;$('source').textContent='Core · erreur';}}
+	}catch(e){if(gen===generation){clearActors();const old=session;session=null;if(old)await call('sessions/'+old,'DELETE').catch(()=>{});$('status').textContent='Impossible de créer la scène : '+e.message;$('source').textContent='Core · erreur';}}
 	finally{if(gen===generation)setPending(false);}
 }
 async function fill(){
@@ -116,18 +124,23 @@ function render(now){
 	rotateBall(ballMesh,ball,lastRenderTime===null?0:time-lastRenderTime);lastRenderTime=time;
 	const visible=new Set();
 	for(const p0 of f.players){
-		const p1=g.players.find(p=>p.id===p0.id)||p0,p=interpolate(p0,p1,a),j=ensure(p);visible.add(p.id);j.root.visible=true;
+		const p1=g.players.find(p=>p.id===p0.id)||p0,p=interpolate(p0,p1,a),j=actors.get(p.id);if(!j)continue;visible.add(p.id);j.root.visible=true;
 		j.root.position.set(p.x,0,-p.y);j.root.rotation.y=p.facing+Math.PI/2;
 		// Les poses sont déjà interpolées sur le temps de simulation. Un deuxième
 		// filtre temporel décalerait le pied par rapport au contact.
 		const gesture=p.motion.gesture,active=gesture&&gesture.kind!=='None'&&gesture.stage!=='None';
 		const airborne=active&&['Header','Volley','KeeperSave','KeeperCatch','KeeperPunch'].includes(gesture.kind)&&gesture.jumpHeight>.05;
-		const planted=!airborne&&(active||p.motion.stance!=='None');
+		const contact=carryVisualContact(p,ball,time);
+		const plantedCut=!active&&contact&&['Sole','Inside','Outside'].includes(contact.surface)&&contact.elapsed>=-.08&&contact.elapsed<=.12;
+		const planted=!airborne&&(active||p.motion.stance!=='None'||plantedCut);
 		A.applyPose(j,bodyPose(p,ball,time),1,planted);
 		const pivot=!active&&p.motion.transition==='Cut'&&p.motion.technique==='Pivot';
-		const contact=ball.carryContact;
-		const plantedCut=!active&&ball.carrier===p.id&&contact?.player===p.id&&['Sole','Inside','Outside'].includes(contact.surface)&&time-contact.time>=-.08&&time-contact.time<=.12&&Math.hypot(contact.x-p.x,contact.y-p.y)<1.15;
-		A.anchorSupport(j,plantedCut?(contact.foot==='L'?'R':'L'):pivot&&p.motion.stance==='Left'?'L':pivot&&p.motion.stance==='Right'?'R':null,.75);
+		A.anchorSupport(j,plantedCut?(contact.foot==='L'?'R':'L'):pivot&&p.motion.stance==='Left'?'L':pivot&&p.motion.stance==='Right'?'R':null,
+			plantedCut ? .85*contact.fitWeight : .75,.22);
+		if(planted&&contact&&contact.fitWeight>0&&Number.isFinite(contact.z)){
+			A.fitCarryContact(j,contact.foot,contact.surface,new THREE.Vector3(contact.x,contact.z,-contact.y),contact.fitWeight);
+		}
+
 	}
 	for(const [id,j] of actors)if(!visible.has(id))j.root.visible=false;
 	const active=(chosenOpposed||chosenBallPhysics)?f.players.filter(p=>Math.hypot(p.x-ball.x,p.y-ball.y)<18):f.players;
@@ -139,7 +152,7 @@ function render(now){
 	if(now-lastOverlay>180||lastOverlay<0){lastOverlay=now;$('clock').textContent=time.toFixed(1)+' s';const speed=Math.hypot(ball.vx,ball.vy);
 		const state=ball.z>.14?(ball.vz>.12?'monte':ball.vz<-.12?'descend':'en vol'):ball.vz>.2?'rebond':speed>.15?'roule':'arrêté';
 		$('ball-info').textContent='Ballon : '+ball.z.toFixed(2)+' m · '+state+' · '+speed.toFixed(1)+' m/s · '+(ball.carrier>=0?'J'+(ball.carrier+1):'libre')+(f.practice?.carrier>=0?' · conservation '+Math.max(0,f.practice.releaseAt-time).toFixed(1)+' s':'');
-		$('players').replaceChildren(...f.players.map(p=>{const el=document.createElement('div');el.dataset.team=p.team;el.textContent='J'+(p.id+1)+' · '+p.motion.gait+' · '+(p.motion.gesture.kind==='None'?p.action:p.motion.gesture.kind);return el;}));}
+		$('players').replaceChildren(...f.players.map(p=>{const el=document.createElement('div');el.dataset.team=p.team;el.dataset.profile=actors.get(p.id)?.profile??'';el.textContent='J'+(p.id+1)+' · '+({lean:'mince',standard:'standard',power:'athlétique'}[el.dataset.profile]??'')+' · '+p.motion.gait+' · '+(p.motion.gesture.kind==='None'?p.action:p.motion.gesture.kind);return el;}));}
 }
 requestAnimationFrame(render);
 document.querySelectorAll('[data-players]').forEach(b=>b.onclick=()=>start(Number(b.dataset.players),b.dataset.opposed==="true",b.dataset.ballPhysics==="true"));

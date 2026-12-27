@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=27';
+import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=28';
 
 const canvas = document.getElementById('lab');
 const $ = (id) => document.getElementById(id);
@@ -272,7 +272,7 @@ function liveStep(dt) {
     }
     let dx=a.tx-a.x,dz=a.tz-a.z,d=Math.hypot(dx,dz);
     // Orientation vers le jeu, indépendante de la direction de déplacement.
-    const look=g&&g.actor===i&&g.kind==='kick'?actors[g.target]:l.flight?{x:ball.position.x,z:ball.position.z}:owner;
+    const look=g&&g.actor===i&&g.kind==='kick'?actors[g.target]:i===l.owner&&l.carry?{x:a.tx,z:a.tz}:l.flight?{x:ball.position.x,z:ball.position.z}:owner;
     const lx=look.x-a.x,lz=look.z-a.z;
     const desiredYaw=Math.hypot(lx,lz)>.15?Math.atan2(lx,lz):a.yaw;
     const turn=Math.atan2(Math.sin(desiredYaw-a.yaw),Math.cos(desiredYaw-a.yaw));
@@ -285,13 +285,14 @@ function liveStep(dt) {
       if(i===nearest){a.tx=ball.position.x;a.tz=ball.position.z;}else{a.tx=a.x;a.tz=a.z;}
     }
     dx=a.tx-a.x;dz=a.tz-a.z;d=Math.hypot(dx,dz);
-    const targetSpeed=i===l.owner?0:Math.min(3.5,Math.sqrt(2*4*d));
+    const carrying=i===l.owner&&l.carry&&l.wait>.25&&(!g||g.kind==='receive');
+    const targetSpeed=i===l.owner&&!carrying?0:Math.min(carrying?1.8:3.5,Math.sqrt(2*4*d));
     const oldSpeed=a.v;
     const vx=d>.04?dx/d*targetSpeed:0,vz=d>.04?dz/d*targetSpeed:0;
     const dvx=vx-a.vx,dvz=vz-a.vz,delta=Math.hypot(dvx,dvz);
     const factor=delta>0?Math.min(1,5*dt/delta):0;
     a.vx+=dvx*factor;a.vz+=dvz*factor;
-    if(i===l.owner){a.vx*=Math.exp(-dt*12);a.vz*=Math.exp(-dt*12);}
+    if(i===l.owner&&!carrying){a.vx*=Math.exp(-dt*12);a.vz*=Math.exp(-dt*12);}
     let nx=a.x+a.vx*dt,nz=a.z+a.vz*dt;
     for(let j=0;j<actors.length;j++){
       if(j===i)continue;
@@ -334,7 +335,7 @@ function liveStep(dt) {
     const sx=ball.position.x,sz=ball.position.z;
     const ex=b.x+Math.sin(b.yaw)*.48,ez=b.z+Math.cos(b.yaw)*.48;
     l.flight={start:l.clock,duration:clamp(Math.hypot(ex-sx,ez-sz)/(g.air?10:7),.55,2),sx,sz,ex,ez,target:g.target,air:g.air,receiveHeight:g.air?[.32,.85,1.35][Math.floor(Math.random()*3)]:RADIUS,foot:Math.random()<.5?'L':'R'};
-    l.owner=-1;
+    l.owner=-1;l.carry=null;
   }
   if(g&&l.clock-g.start>=(g.kind==='kick'&&g.air?.95:.65))l.gesture=null;
   if(l.flight){
@@ -360,7 +361,10 @@ function liveStep(dt) {
       ball.position.set(cx,height,cz);
       l.flight=null;
       if(front>.20){
-        l.owner=i;l.passes++;l.wait=random(.55,1.3);
+        l.owner=i;l.passes++;l.wait=random(1.4,2.5);
+        const direction=a.yaw+random(-.7,.7);
+        a.tx=clamp(a.x+Math.sin(direction)*2.2,-12,12);a.tz=clamp(a.z+Math.cos(direction)*2.2,-8,8);
+        l.carry={vx:0,vz:0,next:l.clock+.12};
         l.gesture={kind:'receive',start:l.clock,actor:i,foot:f.foot,air:false,height};
       }else{
         const norm=Math.hypot(rx,rz)||1;
@@ -385,8 +389,19 @@ function liveStep(dt) {
   }else{
     // Ballon conservé à son point de contact : aucun déplacement instantané vers l'avant.
     const a=actors[l.owner],rx=ball.position.x-a.x,rz=ball.position.z-a.z;
-    if(Math.hypot(rx,rz)>.8){l.owner=-1;l.loose={vx:0,vz:0};}
-    else {ball.position.y=Math.max(RADIUS,ball.position.y-2.5*dt);if(ball.position.y<=RADIUS+.001)l.wait-=dt;}
+    ball.position.y=Math.max(RADIUS,ball.position.y-2.5*dt);
+    if(l.carry&&ball.position.y<=RADIUS+.001){
+      const c=l.carry,dist=Math.hypot(rx,rz);
+      if(l.clock>=c.next&&dist<.85&&l.wait>.25){
+        const dx=a.tx-a.x,dz=a.tz-a.z,d=Math.hypot(dx,dz);
+        if(d>.15){c.vx=dx/d*2.5;c.vz=dz/d*2.5;}
+        c.next=l.clock+.32;
+      }
+      ball.position.x+=c.vx*dt;ball.position.z+=c.vz*dt;
+      const decay=Math.exp(-dt*4);c.vx*=decay;c.vz*=decay;
+    }
+    if(Math.hypot(ball.position.x-a.x,ball.position.z-a.z)>1.05){l.owner=-1;l.loose=l.carry||{vx:0,vz:0};l.carry=null;}
+    else if(ball.position.y<=RADIUS+.001)l.wait-=dt;
   }
   ballShadow.position.set(ball.position.x,.02,ball.position.z);
   const focus=new THREE.Vector3(ball.position.x,.82,ball.position.z);

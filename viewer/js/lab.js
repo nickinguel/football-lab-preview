@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=29';
+import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=30';
 
 const canvas = document.getElementById('lab');
 const $ = (id) => document.getElementById(id);
@@ -329,6 +329,8 @@ function liveStep(dt) {
     }
     a.p.root.position.set(a.x,0,a.z);a.p.root.rotation.y=a.yaw;
     A.applyPose(a.p,pose,Math.max(dt,1/120),true);
+    const support=pivoting&&g?.kind==='receive'&&g.actor===i&&Math.abs(g.angle||0)>.65;
+    A.anchorSupport(a.p,support?(g.foot==='L'?'R':'L'):null,support?Math.min(1,Math.max(0,(l.carry.pivotUntil-l.clock)/.15)):0);
   }
   if(g&&g.kind==='kick'&&!g.launched&&!l.flight&&l.clock-g.start>=(g.air?.456:.312)){
     g.launched=true;

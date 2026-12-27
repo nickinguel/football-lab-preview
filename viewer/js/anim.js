@@ -53,3 +53,18 @@ export function alignBootsToGround(j) {
     j.root.updateMatrixWorld(true);
   }
 }
+
+/** Ancrage visuel temporaire du pied d'appui pendant un pivot au sol. */
+export function anchorSupport(j, foot, weight=1) {
+  if(!foot){j.supportAnchor=null;return;}
+  j.root.updateMatrixWorld(true);
+  const joint=j['foot'+foot];
+  const e=joint.matrixWorld.elements;
+  if(j.supportAnchor?.foot!==foot)j.supportAnchor={foot,x:e[12],z:e[14]};
+  const a=j.supportAnchor,dx=a.x-e[12],dz=a.z-e[14];
+  const scale=j.root.scale.x||1,yaw=j.root.rotation.y;
+  const gain=Math.min(1,.22/(Math.hypot(dx,dz)||1))*Math.max(0,Math.min(1,weight))/scale;
+  j.body.position.x+=(dx*Math.cos(yaw)-dz*Math.sin(yaw))*gain;
+  j.body.position.z+=(dx*Math.sin(yaw)+dz*Math.cos(yaw))*gain;
+  alignBootsToGround(j);
+}

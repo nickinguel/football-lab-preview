@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=30';
+import { LOOKS, buildPlayer, A } from './shared-runtime.js?v=31';
 
 const canvas = document.getElementById('lab');
 const $ = (id) => document.getElementById(id);
@@ -287,7 +287,7 @@ function liveStep(dt) {
     dx=a.tx-a.x;dz=a.tz-a.z;d=Math.hypot(dx,dz);
     const carrying=i===l.owner&&l.carry&&l.wait>.25&&(!g||g.kind==='receive');
     const pivoting=carrying&&l.clock<l.carry.pivotUntil;
-    const targetSpeed=i===l.owner&&(!carrying||pivoting)?0:Math.min(carrying?1.8:3.5,Math.sqrt(2*4*d));
+    const targetSpeed=i===l.owner&&(!carrying||pivoting)?0:Math.min(carrying?l.carry.pace:3.5,Math.sqrt(2*4*d));
     const oldSpeed=a.v;
     const vx=d>.04?dx/d*targetSpeed:0,vz=d>.04?dz/d*targetSpeed:0;
     const dvx=vx-a.vx,dvz=vz-a.vz,delta=Math.hypot(dvx,dvz);
@@ -364,12 +364,14 @@ function liveStep(dt) {
       ball.position.set(cx,height,cz);
       l.flight=null;
       if(front>.20){
-        l.owner=i;l.passes++;l.wait=random(1.9,2.8);
+        l.owner=i;l.passes++;l.wait=random(2,6);
         const angle=height<.45?(Math.random()<.5?-1:1)*random(.15,Math.PI):random(-.7,.7);
         const direction=a.yaw+angle;
+        const pace=Math.random()<.45?random(3.2,4.5):random(1.5,2.6);
+        const travel=Math.min(12,pace*Math.max(1,l.wait-.9));
         const pivotDuration=.22+Math.abs(angle)*.24;
-        a.tx=clamp(a.x+Math.sin(direction)*2.2,-12,12);a.tz=clamp(a.z+Math.cos(direction)*2.2,-8,8);
-        l.carry={vx:0,vz:0,next:l.clock+.12,angle,direction,pivotUntil:l.clock+pivotDuration};
+        a.tx=clamp(a.x+Math.sin(direction)*travel,-12,12);a.tz=clamp(a.z+Math.cos(direction)*travel,-8,8);
+        l.carry={vx:0,vz:0,next:l.clock+.12,angle,direction,pace,pivotUntil:l.clock+pivotDuration};
         l.gesture={kind:'receive',start:l.clock,actor:i,foot:f.foot,air:false,height,angle,duration:pivotDuration+.35};
       }else{
         const norm=Math.hypot(rx,rz)||1;
@@ -388,7 +390,7 @@ function liveStep(dt) {
     for(let i=0;i<actors.length;i++){
       const a=actors[i],rx=ball.position.x-a.x,rz=ball.position.z-a.z;
       if(ball.position.y<RADIUS+.12&&Math.hypot(rx,rz)<.65&&rx*Math.sin(a.yaw)+rz*Math.cos(a.yaw)>.18){
-        l.owner=i;l.wait=.6;l.loose=null;break;
+        l.owner=i;l.wait=random(2,6);l.loose=null;l.carry=null;break;
       }
     }
   }else{
@@ -397,15 +399,15 @@ function liveStep(dt) {
     ball.position.y=Math.max(RADIUS,ball.position.y-2.5*dt);
     if(l.carry&&ball.position.y<=RADIUS+.001){
       const c=l.carry,dist=Math.hypot(rx,rz);
-      if(l.clock>=c.next&&dist<.85&&l.wait>.25&&l.clock>=c.pivotUntil-.12){
+      if(l.clock>=c.next&&dist<1.1&&l.wait>.25&&l.clock>=c.pivotUntil-.12){
         const dx=a.tx-a.x,dz=a.tz-a.z,d=Math.hypot(dx,dz);
-        if(d>.15){c.vx=dx/d*2.5;c.vz=dz/d*2.5;}
-        c.next=l.clock+.32;
+        if(d>.15){const push=Math.max(2.5,a.v*2.1);c.vx=dx/d*push;c.vz=dz/d*push;}
+        c.next=l.clock+Math.max(.24,.46-a.v*.045);
       }
       ball.position.x+=c.vx*dt;ball.position.z+=c.vz*dt;
       const decay=Math.exp(-dt*4);c.vx*=decay;c.vz*=decay;
     }
-    if(Math.hypot(ball.position.x-a.x,ball.position.z-a.z)>1.05){l.owner=-1;l.loose=l.carry||{vx:0,vz:0};l.carry=null;}
+    if(Math.hypot(ball.position.x-a.x,ball.position.z-a.z)>1.65){l.owner=-1;l.loose=l.carry||{vx:0,vz:0};l.carry=null;}
     else if(ball.position.y<=RADIUS+.001)l.wait-=dt;
   }
   ballShadow.position.set(ball.position.x,.02,ball.position.z);

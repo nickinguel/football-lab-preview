@@ -464,3 +464,20 @@ export function turningReceive(t, phase, angle, foot) {
   p['arm'+k][0]-=.28*w;
   return p;
 }
+
+/** Petits appuis alternés sur place, sans déplacement du centre du joueur. */
+export function waitingSteps(t, anticipation=0, lateral=0) {
+  const p=activeReady(t,anticipation,lateral);
+  const phase=t*9;
+  const activity=.35+.65*smooth(-.25,.65,Math.sin(t*1.4));
+  for(const k of ['L','R']){
+    const s=side(k), swing=Math.max(0,Math.sin(phase)*s)*activity;
+    p['thigh'+k][0]-=.19*swing;
+    p['shin'+k][0]+=.42*swing;
+    p['foot'+k][0]-=.13*swing;
+    p['arm'+k][0]+=.16*Math.sin(phase)*s*activity;
+    p['fore'+k][0]-=.12*swing;
+  }
+  p.hipsY+=.018*Math.abs(Math.sin(phase))*activity;
+  return p;
+}

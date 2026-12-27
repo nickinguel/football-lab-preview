@@ -22,7 +22,7 @@ scene.background = new THREE.Color(0x101925);
 scene.fog = new THREE.Fog(0x101925, 100, 190);
 const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 260);
 const cameraTarget = new THREE.Vector3(0, 0.8, 0);
-let cameraDistance = 15;
+let cameraDistance = 21;
 camera.position.set(0, 8, 13);
 camera.lookAt(0, 0.7, 0);
 scene.add(new THREE.HemisphereLight(0xe7f1ff, 0x28452d, 1.8));
@@ -270,7 +270,7 @@ function liveStep(dt) {
     if(i!==l.owner && (!g||g.target!==i) && (!l.flight||l.flight.target!==i) && Math.hypot(a.tx-a.x,a.tz-a.z)<.2 && Math.random()<dt*1.1){
       a.tx=clamp(a.x+random(-3.5,3.5),-12,12);a.tz=clamp(a.z+random(-3.5,3.5),-8,8);
     }
-    const dx=a.tx-a.x,dz=a.tz-a.z,d=Math.hypot(dx,dz);
+    let dx=a.tx-a.x,dz=a.tz-a.z,d=Math.hypot(dx,dz);
     // Orientation vers le jeu, indépendante de la direction de déplacement.
     const look=g&&g.actor===i&&g.kind==='kick'?actors[g.target]:l.flight?{x:ball.position.x,z:ball.position.z}:owner;
     const lx=look.x-a.x,lz=look.z-a.z;
@@ -280,7 +280,11 @@ function liveStep(dt) {
     a.yawRate+=(desiredRate-a.yawRate)*(1-Math.exp(-dt*9));
     const yawStep=a.yawRate*dt;
     a.yaw+=yawStep;
-    if(l.owner<0&&!l.flight){a.tx=ball.position.x;a.tz=ball.position.z;}
+    if(l.owner<0&&!l.flight){
+      const nearest=actors.reduce((best,b,j)=>Math.hypot(b.x-ball.position.x,b.z-ball.position.z)<Math.hypot(actors[best].x-ball.position.x,actors[best].z-ball.position.z)?j:best,0);
+      if(i===nearest){a.tx=ball.position.x;a.tz=ball.position.z;}else{a.tx=a.x;a.tz=a.z;}
+    }
+    dx=a.tx-a.x;dz=a.tz-a.z;d=Math.hypot(dx,dz);
     const targetSpeed=i===l.owner?0:Math.min(3.5,Math.sqrt(2*4*d));
     const oldSpeed=a.v;
     const vx=d>.04?dx/d*targetSpeed:0,vz=d>.04?dz/d*targetSpeed:0;
@@ -288,7 +292,14 @@ function liveStep(dt) {
     const factor=delta>0?Math.min(1,5*dt/delta):0;
     a.vx+=dvx*factor;a.vz+=dvz*factor;
     if(i===l.owner){a.vx*=Math.exp(-dt*12);a.vz*=Math.exp(-dt*12);}
-    a.x+=a.vx*dt;a.z+=a.vz*dt;
+    let nx=a.x+a.vx*dt,nz=a.z+a.vz*dt;
+    for(let j=0;j<actors.length;j++){
+      if(j===i)continue;
+      const b=actors[j],rx=nx-b.x,rz=nz-b.z,dist=Math.hypot(rx,rz);
+      const min=2.4;
+      if(dist<min){const ux=dist>1e-6?rx/dist:(i<j?-1:1),uz=dist>1e-6?rz/dist:0;nx=b.x+ux*min;nz=b.z+uz*min;const inward=a.vx*ux+a.vz*uz;if(inward<0){a.vx-=inward*ux;a.vz-=inward*uz;}}
+    }
+    a.x=nx;a.z=nz;
     a.v=Math.hypot(a.vx,a.vz);
     const fwd=a.v>.05?(a.vx*Math.sin(a.yaw)+a.vz*Math.cos(a.yaw))/a.v:0;
     const lat=a.v>.05?(a.vx*Math.cos(a.yaw)-a.vz*Math.sin(a.yaw))/a.v:0;
@@ -298,7 +309,7 @@ function liveStep(dt) {
     const incoming=l.flight&&l.flight.target===i?l.flight:null;
     const eta=incoming?incoming.duration-(l.clock-incoming.start):Infinity;
     const anticipate=incoming?1-smooth(.12,.55,eta):0;
-    const idle=A.activeReady(l.clock+i*.83,anticipate,lat);
+    const idle=A.waitingSteps(l.clock+i*.83,anticipate,lat);
     pose=A.blend(idle,pose,smooth(.12,1.15,a.v));
     if(turning>.08 && a.v<1.4){
       const pivot=A.cut(ready(),turn,3,(a.phase/TAU)%1,Math.sin(a.phase)>0?1:2,a.v);

@@ -315,7 +315,7 @@ function liveStep(dt) {
       pose=A.blend(pose,p,g.kind==='receive'?1-smooth(.1,1,u):Math.sin(Math.PI*u));
     }
     a.p.root.position.set(a.x,0,a.z);a.p.root.rotation.y=a.yaw;
-    A.applyPose(a.p,pose,Math.max(dt,1/120));
+    A.applyPose(a.p,pose,Math.max(dt,1/120),true);
   }
   if(g&&g.kind==='kick'&&!l.flight&&l.clock-g.start>=.31){
     const a=actors[g.actor],b=actors[g.target];

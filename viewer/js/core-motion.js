@@ -21,9 +21,12 @@ export function carryContactFromFrame(frame) {
 	// No invented foot or contact for legacy/receive-only frames.
 	if(!c||c.player!==ball.carrier||!Number.isFinite(c.time)||c.time<0||
 		frame.time-c.time<-.000001||frame.time-c.time>.12||
-		!['Left','Right'].includes(c.foot)||!['Sole','Instep'].includes(c.surface)||
+		!['Left','Right'].includes(c.foot)||!['Sole','Instep','Inside','Outside'].includes(c.surface)||
 		![c.point?.x,c.point?.y,c.point?.z].every(Number.isFinite))return null;
-	return {time:c.time,player:c.player,x:c.point.x,y:c.point.y,foot:c.foot==='Left'?'L':'R',surface:c.surface};
+	const partial=c.surface==='Inside'||c.surface==='Outside';
+	if(partial&&(!Number.isFinite(c.turnAngle)||Math.abs(c.turnAngle)>Math.PI||Math.abs(c.turnAngle)<Math.PI/9))return null;
+	return {time:c.time,player:c.player,x:c.point.x,y:c.point.y,foot:c.foot==='Left'?'L':'R',surface:c.surface,
+		turnAngle:Number.isFinite(c.turnAngle)?c.turnAngle:0};
 }
 export function bodyPose(p, ball, time) {
 	const m = p.motion, g = m.gesture;
@@ -45,7 +48,7 @@ export function bodyPose(p, ball, time) {
 	if(carrier && ball.carryContact && ball.carryContact.player===p.id && (!g||g.kind==='None'||g.stage==='None')){
 		const e=ball.carryContact,dx=e.x-p.x,dy=e.y-p.y;
 		const lateral=-Math.sin(fa)*dx+Math.cos(fa)*dy,forward=Math.cos(fa)*dx+Math.sin(fa)*dy;
-		if(Math.hypot(dx,dy)<1.15)pose=A.carryTouch(pose,time-e.time,e.foot,lateral,forward,e.surface);
+		if(Math.hypot(dx,dy)<1.15)pose=A.carryTouch(pose,time-e.time,e.foot,lateral,forward,e.surface,e.turnAngle);
 	}
 	if(g && g.kind!=='None' && g.stage!=='None'){
 		const anticipation=({Control:.22,ThrowIn:.72,Header:.24,Tackle:.24,Interception:.20,Feint:.14}[g.kind]??clamp(.32+Math.abs(g.approachAngle||0)*.18,.28,.68));

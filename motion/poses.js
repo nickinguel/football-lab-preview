@@ -197,11 +197,12 @@ export function gestureWeight(u, c) {
 }
 
 /** Accent d'une touche de conduite réellement enregistrée, sans déplacer le ballon. */
-export function carryTouch(p, elapsed, foot, lateral, forward, surface='Instep') {
+export function carryTouch(p, elapsed, foot, lateral, forward, surface='Instep', turnAngle=0) {
   const w = smooth(-.12, 0, elapsed) * (1-smooth(0,.17,elapsed));
   if (!w) return p;
   const sign=side(foot), support=other(foot);
   if(surface==='Sole') return soleCarry(p,w,foot,lateral,forward);
+  if(surface==='Inside'||surface==='Outside') return sideCarry(p,w,foot,lateral,forward,surface,turnAngle);
   const target=clamp(forward,.10,.67);
   p['thigh'+foot][0] += (-.30-.55*target-p['thigh'+foot][0])*w*.85;
   p['shin'+foot][0] += (.24-p['shin'+foot][0])*w*.85;
@@ -213,6 +214,56 @@ export function carryTouch(p, elapsed, foot, lateral, forward, surface='Instep')
   p.bodyPos[0] -= sign*.045*w;
   p['arm'+support][2] += side(support)*.22*w;
   p.spine[0] += .05*w;
+  return p;
+}
+
+/** Coupe partielle : même transfert d'appui pour intérieur / extérieur et les deux pieds.
+ * Le Core fournit le pied, la surface et l'angle demandé ; aucun cap ni choix de geste inventé ici.
+ * Cible locale approximative (rig du lab, en mètres), pas une collision pied-ballon résolue.
+ */
+function sideCarry(p,w,foot,lateral,forward,surface,turnAngle) {
+  const sign=side(foot), support=other(foot), inside=surface==='Inside';
+  const amount=clamp(Math.abs(turnAngle)/(Math.PI/2),.22,1);
+  const turn=clamp(turnAngle,-Math.PI/2,Math.PI/2);
+  const set=(k,i,v)=>{p[k][i]+=(v-p[k][i])*w;};
+  // Charger l'appui opposé, abaisser le bassin et orienter les segments séparément.
+  p.body[2]=0;
+  p.hipsY+=(-.055-.065*amount-p.hipsY)*w;
+  set('bodyPos',0,-sign*(.035+.04*amount));
+  set('hips',1,.12*turn);
+  set('spine',1,.14*turn);
+  set('spine',0,.14+.06*amount);
+  set('spine',2,-.06*turn);
+  set('head',0,-.11);
+  // Approche de la face voulue du ballon : surface interne = cheville à l'extérieur,
+  // surface externe = cheville à l'intérieur. Garder le genou fléchi et orienter le pied.
+  const x=clamp(lateral+sign*(inside?.085:-.085)-sign*.095-p.bodyPos[0],-.34,.34);
+  const z=clamp(forward-.10,-.10,.61);
+  const down=Math.max(.20,.92+p.hipsY-.09);
+  const vertical=Math.hypot(down,x);
+  const d=clamp(Math.hypot(z,vertical),.10,.895);
+  const upper=Math.acos(clamp((.44**2+d*d-.46**2)/(.88*d),-1,1));
+  const knee=Math.PI-Math.acos(clamp((.44**2+.46**2-d*d)/(2*.44*.46),-1,1));
+  const thigh=-Math.atan2(z,vertical)-upper;
+  const hipYaw=sign*(inside?.12:-.10);
+  set('thigh'+foot,0,thigh);
+  set('thigh'+foot,1,hipYaw);
+  set('thigh'+foot,2,Math.atan2(x,down));
+  set('shin'+foot,0,knee);
+  set('foot'+foot,0,-thigh-knee+(inside?.04:.10));
+  set('foot'+foot,1,sign*(inside?.62:-.42)-hipYaw-.12*turn);
+  set('foot'+foot,2,sign*(inside?-.06:.12));
+  // Appui court et souple ; la jambe libre retrouve le cycle de course au relâchement.
+  const supportThigh=-.23-.17*amount, supportKnee=.42+.30*amount;
+  set('thigh'+support,0,supportThigh);
+  set('thigh'+support,2,side(support)*(.12+.08*amount));
+  set('shin'+support,0,supportKnee);
+  set('foot'+support,0,-supportThigh-supportKnee);
+  set('foot'+support,1,.14*turn);
+  set('arm'+support,2,side(support)*(.30+.20*amount));
+  set('arm'+foot,2,sign*(.23+.13*amount));
+  set('arm'+support,0,-.18-.12*amount);
+  set('arm'+foot,0,.12+.08*amount);
   return p;
 }
 

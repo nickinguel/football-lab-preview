@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="theme-color" content="#0c1720">
+	<title>Football · Bibliothèque de mouvements</title>
+	<link rel="stylesheet" href="./movements.css">
+</head>
+<body>
+	<header class="top"><a id="home" href="./preview.html">← Accueil</a><span>FOOTBALL / LAB</span></header>
+	<main>
+		<div class="heading"><div><h1>Bibliothèque de mouvements</h1><p class="sub">Gestes exécutés en direct par le code Motion partagé.</p></div><span id="total"></span></div>
+		<div class="layout">
+			<section class="library" aria-label="Catalogue de gestes">
+				<label class="search">Rechercher <input id="search" type="search" placeholder="Ex. contrôle, course, pivot"></label>
+				<nav id="categories" class="categories" aria-label="Catégories"></nav>
+				<div id="cards" class="cards"></div>
+			</section>
+			<section class="inspection" aria-label="Inspection du mouvement">
+				<div class="inspect-head"><div><small id="gesture-name"></small><h2 id="variant-name">Choisir un mouvement</h2></div><span class="state">Pose existante</span></div>
+				<div class="stage"><canvas id="stage" aria-label="Personnage articulé animant le mouvement sélectionné"></canvas><div id="loading" role="status">Chargement du personnage…</div><span class="stage-label">Inspection sur place · pas de simulation de match</span></div>
+				<div class="transport"><button id="play">Pause</button><button id="reset">Recommencer</button><select id="rate" aria-label="Vitesse de lecture"><option value=".25">0,25×</option><option value=".5">0,5×</option><option value="1" selected>1×</option></select><label class="loop"><input type="checkbox" id="loop" checked> Boucle</label></div>
+				<div class="time-row"><input id="timeline" type="range" min="0" max="1.5" step=".01" value="0" aria-label="Temps du geste"><output id="time">0,00 s</output></div>
+				<div class="params">
+					<label>Gabarit<select id="model"><option value="standard">Standard</option><option value="lean">Mince</option><option value="power">Athlétique</option></select></label>
+					<label>Pied<select id="foot"><option value="R">Droit</option><option value="L">Gauche</option></select></label>
+					<label>Caméra<select id="camera"><option value="perspective">¾</option><option value="side">Profil</option><option value="front">Face</option><option value="back">Dos</option></select></label>
+					<label class="ball-toggle"><input id="ball" type="checkbox" checked> Repère ballon</label>
+				</div>
+				<p id="note" class="note">Les mouvements sont les poses existantes, non encore affinées par la capture vidéo.</p>
+			</section>
+		</div>
+	</main>
+	<script type="module" src="./js/movements.js"></script>
+</body>
+</html>
